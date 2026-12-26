@@ -149,16 +149,18 @@
     const total = b.pages.length, done = b.pages.filter(p => p.state === 'done' || p.state === 'bad').length, o = options();
     const range = b.pages.slice(o.from - 1, o.to).filter(p => p.state === 'done');
     const panels = range.reduce((s, p) => s + p.panels.length, 0), screens = range.reduce((s, p) => s + Render.screens(p, o).length, 0), doubt = b.pages.filter(p => p.review).length;
+    document.body.classList.toggle('sample', !!b.sample); // con la muestra, lo que toca es abrir un cómic; después, crear el libro
     $('name').textContent = (b.sample ? 'Muestra: ' : '') + b.title;
-    const text = done < total ? `Buscando viñetas: página ${done} de ${total}` : `${plural(range.length, 'página', 'páginas')} · ${plural(panels, 'viñeta', 'viñetas')} · ${plural(screens, 'pantalla', 'pantallas')}`;
-    $('sum').textContent = text; $('dockText').textContent = text; busy(total ? done / total : 1);
+    const text = done < total ? `Buscando viñetas: página ${done} de ${total}` : `${plural(range.length, 'página', 'páginas')}, ${plural(panels, 'viñeta', 'viñetas')}, ${plural(screens, 'pantalla', 'pantallas')}`;
+    $('sum').textContent = text; busy(total ? done / total : 1);
     $('doubt').hidden = !doubt; $('doubt').textContent = doubt === 1 ? 'Revisar la página dudosa' : `Revisar ${doubt} páginas dudosas`;
     const label = S.job ? 'Creando…' : O.mode === 'pdf' ? 'Crear PDF' : 'Crear EPUB';
     for (const el of [$('run'), $('dockGo'), $('sideGo')]) { el.textContent = label; el.disabled = !!S.job; }
   }
 
+  const BLANK = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'; // mientras no hay miniatura
   function drawStrip() {
-    $('strip').innerHTML = S.book.pages.map((p, i) => `<li><button data-i="${i}" aria-label="Página ${i + 1}"><img alt="" loading="lazy" decoding="async"><span>${i + 1}</span><em></em></button></li>`).join('');
+    $('strip').innerHTML = S.book.pages.map((p, i) => `<li><button data-i="${i}" aria-label="Página ${i + 1}"><img src="${BLANK}" alt="" loading="lazy" decoding="async"><span>${i + 1}</span><em></em></button></li>`).join('');
     S.book.pages.forEach((_, i) => mark(i));
   }
   function mark(i) {
@@ -174,7 +176,8 @@
     i = clamp(i, 0, b.pages.length - 1);
     if (i !== old) { S.sel = -1; S.tool = ''; S.picks = []; S.step = 0; }
     S.cur = i; mark(old); mark(i);
-    const li = $('strip').children[i]; if (li) $('strip').scrollLeft = li.offsetLeft - $('strip').offsetLeft - $('strip').clientWidth / 2 + li.clientWidth / 2;
+    const st = $('strip'), li = st.children[i];
+    if (li) { st.scrollLeft = li.offsetLeft - st.offsetLeft - (st.clientWidth - li.clientWidth) / 2; st.scrollTop = li.offsetTop - st.offsetTop - (st.clientHeight - li.clientHeight) / 2; } // tumbada en el móvil, de pie en el ordenador
     b.pages.forEach((p, k) => { if (p.url && Math.abs(k - i) > 2) { URL.revokeObjectURL(p.url); p.url = ''; } });
     const p = b.pages[i];
     if (p.blob && !p.url) p.url = URL.createObjectURL(p.blob);
@@ -201,43 +204,53 @@
     route(); tools(); hint();
   }
 
-  // Línea que une las viñetas en el orden de lectura.
+  // Flechas del orden de lectura. Cada una cruza solo el paso de una viñeta a la siguiente, para no tapar dibujos ni diálogos.
   function route() {
     const p = page(), svg = $('route'), w = $('board').clientWidth, h = $('board').clientHeight;
     if (!p || p.panels.length < 2 || S.tool === 'order' || !w) { svg.innerHTML = ''; return; }
     svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
-    const c = p.panels.map(b => [(b.x + b.w / 2) * w, (b.y + b.h / 2) * h]), pts = c.map(q => q.map(v => v.toFixed(1)).join()).join(' ');
-    const heads = c.slice(1).map((q, i) => { const o = c[i], a = Math.atan2(q[1] - o[1], q[0] - o[0]) * 180 / Math.PI; return `<path d="M-7 -7L7 0L-7 7Z" transform="translate(${((q[0] + o[0]) / 2).toFixed(1)} ${((q[1] + o[1]) / 2).toFixed(1)}) rotate(${a.toFixed(1)})" fill="#e3173e" stroke="#fff" stroke-width="1.5"/>`; }).join('');
-    svg.innerHTML = `<polyline points="${pts}" fill="none" stroke="#fff" stroke-width="6" stroke-linejoin="round" opacity=".9"/><polyline points="${pts}" fill="none" stroke="#e3173e" stroke-width="2.5" stroke-linejoin="round"/>${heads}`;
+    svg.innerHTML = p.panels.slice(1).map((to, i) => {
+      const from = p.panels[i], x0 = (from.x + from.w / 2) * w, y0 = (from.y + from.h / 2) * h, x1 = (to.x + to.w / 2) * w, y1 = (to.y + to.h / 2) * h, dx = x1 - x0, dy = y1 - y0, d = Math.hypot(dx, dy);
+      const edge = b => Math.min(b.w * w / 2 / Math.abs(dx || 1e-9), b.h * h / 2 / Math.abs(dy || 1e-9)) * d; // del centro al borde, en la dirección de la flecha
+      const tail = 14, a = Math.max(17, Math.min(edge(from), d - edge(to)) - tail), z = Math.min(d - 17, Math.max(edge(from), d - edge(to)) + tail), len = z - a;
+      if (len < 12) return '';
+      const arrow = `M0 0H${len.toFixed(1)}M${(len - 7).toFixed(1)} -6L${len.toFixed(1)} 0L${(len - 7).toFixed(1)} 6`;
+      return `<g transform="translate(${(x0 + dx / d * a).toFixed(1)} ${(y0 + dy / d * a).toFixed(1)}) rotate(${(Math.atan2(dy, dx) * 180 / Math.PI).toFixed(1)})"><path d="${arrow}" stroke="#fff" stroke-width="6"/><path d="${arrow}" stroke="#e3173e" stroke-width="2.5"/></g>`;
+    }).join('');
   }
 
-  const TOOLS = [['add', 'add', 'Añadir'], ['del', 'del', 'Borrar', 1], ['cols', 'cols', 'Columnas', 1], ['rows', 'rows', 'Filas', 1], ['join', 'join', 'Unir', 1], ['order', 'order', 'Orden'], ['find', 'find', 'Detectar'], ['whole', 'page', 'Sin viñetas'], ['undo', 'undo', 'Deshacer'], ['redo', 'redo', 'Rehacer']];
-  $('tools').innerHTML = TOOLS.map(([id, ic, t]) => `<button type="button" data-t="${id}">${icon(ic)}${t}</button>`).join('');
-  const TIPS = { cols: 'Parte la viñeta elegida en dos columnas', rows: 'Parte la viñeta elegida en dos filas', join: 'Une la viñeta elegida con la siguiente', find: 'Prueba otra forma de detectar esta página', order: 'Toca las viñetas en el orden en que se leen', whole: 'Quita las viñetas y muestra la página entera' };
-  for (const el of $('tools').children) if (TIPS[el.dataset.t]) el.title = TIPS[el.dataset.t];
+  // [id, icono, nombre en el móvil, nombre en el ordenador]. Se ven las de la página o, con una viñeta elegida, las de la viñeta.
+  const OF_PAGE = [['add', 'add', 'Añadir', 'Añadir una viñeta'], ['order', 'order', 'Ordenar', 'Cambiar el orden'], ['find', 'find', 'Detectar', 'Detectar de otra forma'], ['whole', 'page', 'Sin viñetas', 'Quitar las viñetas']];
+  const OF_PANEL = [['cols', 'cols', 'Columnas', 'Partir en dos columnas'], ['rows', 'rows', 'Filas', 'Partir en dos filas'], ['join', 'join', 'Unir', 'Unir con la siguiente'], ['del', 'del', 'Borrar', 'Borrar la viñeta']];
+  const PAST = [['undo', 'undo', 'Deshacer'], ['redo', 'redo', 'Rehacer']];
+  const TOOL = {};
+  $('tools').innerHTML = [...OF_PAGE, ...OF_PANEL].map(([id, ic, t, long]) => `<button type="button" data-t="${id}">${icon(ic)}<span class="short">${t}</span><span class="long">${long}</span></button>`).join('');
+  $('past').innerHTML = PAST.map(([id, ic, t]) => `<button type="button" class="bare" data-t="${id}" aria-label="${t}" title="${t}">${icon(ic)}</button>`).join('');
+  for (const el of document.querySelectorAll('[data-t]')) TOOL[el.dataset.t] = el;
 
   function tools() {
-    const p = page(), n = p ? p.panels.length : 0, read_ = S.view === 'read';
-    for (const [k, [id, , , needs]] of TOOLS.entries()) {
-      const el = $('tools').children[k];
-      el.disabled = !p || p.state !== 'done' || (needs && S.sel < 0) || (id === 'join' && S.sel === n - 1) || (id === 'order' && n < 2) || (id === 'whole' && !n) || (id === 'undo' && !S.undo.length) || (id === 'redo' && !S.redo.length);
-      if (id === 'add' || id === 'order') el.setAttribute('aria-pressed', S.tool === id);
-    }
-    $('tools').hidden = read_; $('board').classList.toggle('draw', S.tool === 'add');
+    const p = page(), n = p ? p.panels.length : 0, read_ = S.view === 'read', busy_ = !p || p.state !== 'done';
+    for (const [id] of OF_PAGE) TOOL[id].hidden = S.sel >= 0;
+    for (const [id] of OF_PANEL) TOOL[id].hidden = S.sel < 0;
+    for (const id in TOOL) TOOL[id].disabled = busy_ || (id === 'join' && S.sel === n - 1) || (id === 'order' && n < 2) || (id === 'whole' && !n) || (id === 'undo' && !S.undo.length) || (id === 'redo' && !S.redo.length);
+    for (const id of ['add', 'order']) TOOL[id].setAttribute('aria-pressed', S.tool === id);
+    $('tools').hidden = $('past').hidden = read_; $('board').classList.toggle('draw', S.tool === 'add');
   }
 
   function hint() {
-    const p = page(); let t = 'Toca una viñeta para moverla o cambiar su tamaño.';
-    if (S.view === 'read') t = O.mode === 'zoom' ? 'En el Kindle, entras con doble toque y pasas de viñeta deslizando.' : 'Toca la derecha de la pantalla para avanzar y la izquierda para volver.';
+    const p = page(); let t = 'Toca una viñeta para moverla, partirla o borrarla.';
+    if (S.view === 'read') t = O.mode === 'zoom' ? 'En el Kindle, entras con doble toque y pasas de viñeta deslizando.' : 'Toca a la derecha para avanzar y a la izquierda para volver.';
     else if (!p || p.state === 'wait' || p.state === 'ready' || p.state === 'busy') t = 'Buscando las viñetas de esta página…';
     else if (p.state === 'bad') t = 'Esta página no se puede leer y no se incluirá.';
     else if (S.tool === 'add') t = 'Arrastra sobre la página para dibujar la viñeta.';
     else if (S.tool === 'order') t = `Toca las viñetas en el orden en que se leen: faltan ${p.panels.length - S.picks.length}.`;
-    else if (S.sel >= 0) t = `Viñeta ${S.sel + 1}: arrástrala, o tira de los puntos para ajustarla.`;
+    else if (S.sel >= 0) t = `Viñeta ${S.sel + 1}: muévela o estírala. Tócala otra vez para soltarla.`;
     else if (p.review) t = 'Revisa esta página: la detección no es segura.';
     else if (!p.panels.length) t = 'Se mostrará entera. Añade viñetas si quieres guiarla.';
-    $('hint').textContent = t;
+    tell(t);
   }
+  // La misma indicación, junto a las herramientas en el ordenador y en la barra de abajo en el móvil.
+  function tell(t) { $('hint').textContent = $('dockText').textContent = t; }
 
   /* ---------- correcciones ---------- */
   function setPanels(i, list) {
@@ -272,7 +285,7 @@
     redo() { travel(S.redo, S.undo, false); },
     async find() {
       const b = S.book, i = S.cur, p = b.pages[i];
-      if (!p.variants) { $('hint').textContent = 'Probando otras formas de detectar…'; p.variants = (await analyse(b, i, true)).map(v => v.boxes); p.variant = 0; }
+      if (!p.variants) { tell('Probando otras formas de detectar…'); p.variants = (await analyse(b, i, true)).map(v => v.boxes); p.variant = 0; }
       if (S.book !== b || S.cur !== i) return;
       p.variant = (p.variant + 1) % p.variants.length;
       if (p.variants.length < 2) { commit(p.variants[0]); toast('No hay otra detección para esta página. Ajústala a mano.'); return; }
@@ -280,7 +293,7 @@
     },
   };
   function cut(f, flip) { const l = [...page().panels], parts = f(l[S.sel]); l.splice(S.sel, 1, ...(flip ? parts.reverse() : parts)); commit(l, S.sel); }
-  $('tools').addEventListener('click', e => { const t = e.target.closest('button')?.dataset.t; if (t) ACTS[t](); });
+  for (const bar of [$('tools'), $('past')]) bar.addEventListener('click', e => { const t = e.target.closest('button')?.dataset.t; if (t) ACTS[t](); });
 
   // Una viñeta nueva entra detrás de la que la precede en el orden natural.
   function insert(b) {
@@ -312,7 +325,9 @@
     if (!drag) return;
     const [x, y] = spot(e), { o, b, kind, i } = drag, min = 0.03;
     if (kind === 'new') { const u = snap(clamp(x, 0, 1), 0), v = snap(clamp(y, 0, 1), 1), a = snap(drag.x, 0), c = snap(drag.y, 1); Object.assign(b, { x: Math.min(a, u), y: Math.min(c, v), w: Math.abs(u - a), h: Math.abs(v - c) }); $('draft').hidden = false; place($('draft'), b); return; }
-    const dx = x - drag.x, dy = y - drag.y; let x0 = o.x, y0 = o.y, x1 = o.x + o.w, y1 = o.y + o.h;
+    const dx = x - drag.x, dy = y - drag.y;
+    if (!drag.moved && Math.hypot(dx * $('board').clientWidth, dy * $('board').clientHeight) < 4) return; // el temblor del dedo no es arrastrar
+    let x0 = o.x, y0 = o.y, x1 = o.x + o.w, y1 = o.y + o.h;
     if (kind === 'move') { x0 = clamp(o.x + dx, 0, 1 - o.w); y0 = clamp(o.y + dy, 0, 1 - o.h); x1 = x0 + o.w; y1 = y0 + o.h; }
     else {
       if (kind.includes('w')) x0 = Math.min(x1 - min, snap(x0 + dx, 0, i));
@@ -326,7 +341,7 @@
     const d = drag; drag = null; $('draft').hidden = true; if (!d) return;
     if (cancel) { boxes(); return; }
     if (d.kind === 'new') { insert(d.b.w > 0.04 && d.b.h > 0.03 ? d.b : { x: clamp(d.x - 0.2, 0, 0.6), y: clamp(d.y - 0.12, 0, 0.76), w: 0.4, h: 0.24 }); return; }
-    if (d.moved) { const l = [...page().panels]; l[d.i] = d.b; commit(l, d.i); }
+    if (d.moved) { const l = [...page().panels]; l[d.i] = d.b; commit(l, d.i); } else if (d.kind === 'move') { S.sel = -1; boxes(); }
   };
   $('board').addEventListener('pointerup', () => drop());
   $('board').addEventListener('pointercancel', () => drop(true));
@@ -444,7 +459,7 @@
       $('workText').textContent = 'Terminando de buscar viñetas…';
       await settled(b, b.from, b.to); if (job.signal.aborted) throw new DOMException('', 'AbortError');
       if (!b.title.trim()) { b.title = 'Cómic'; $('title').value = b.title; }
-      const out = await Book.build(b, options(), t => { bar.style.width = t.done / t.total * 100 + '%'; $('workText').textContent = t.done < t.total ? `Página ${t.done} de ${t.total} · ${mb(t.bytes)}` : 'Cerrando el archivo…'; }, job.signal);
+      const out = await Book.build(b, options(), t => { bar.style.width = t.done / t.total * 100 + '%'; $('workText').textContent = t.done < t.total ? `Página ${t.done} de ${t.total} (${mb(t.bytes)})` : 'Cerrando el archivo…'; }, job.signal);
       S.files = out.files; listFiles();
       if (out.skipped.length) say(`No se pudieron leer estas páginas y no van en el archivo: ${out.skipped.join(', ')}.`);
     } catch (e) {
@@ -455,7 +470,7 @@
   function listFiles() {
     $('files').replaceChildren(...S.files.map((f, i) => {
       const d = document.createElement('div'), n = document.createElement('b'), s = document.createElement('span'), g = document.createElement('button');
-      n.textContent = f.name; s.textContent = `${mb(f.blob.size)} · ${plural(f.screens, 'pantalla', 'pantallas')}`; g.type = 'button'; g.className = 'red'; g.textContent = 'Guardar'; g.onclick = () => save(i, g);
+      n.textContent = f.name; s.textContent = `${plural(f.screens, 'pantalla', 'pantallas')} (${mb(f.blob.size)})`; g.type = 'button'; g.className = 'main'; g.textContent = 'Guardar'; g.onclick = () => save(i, g);
       d.append(n, s, g); return d;
     }));
     $('files').scrollIntoView({ block: 'center' });

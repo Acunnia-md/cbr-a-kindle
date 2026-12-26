@@ -66,6 +66,15 @@ test('en el móvil: borrar, deshacer y recordar las correcciones al volver a abr
   assert.deepEqual(page.problems, []); await page.context().close();
 });
 
+test('las herramientas cambian con la viñeta elegida, y tocarla otra vez la suelta sin moverla', async () => {
+  const page = await visit({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }); await open(page);
+  const seen = () => page.locator('#tools button:visible').evaluateAll(l => l.map(b => b.dataset.t)), box = page.locator('#boxes .box').first();
+  assert.deepEqual(await seen(), ['add', 'order', 'find', 'whole']);
+  await box.tap(); assert.deepEqual(await seen(), ['cols', 'rows', 'join', 'del']); assert.match(await page.textContent('#dockText'), /^Viñeta 1/);
+  await box.tap(); assert.deepEqual(await seen(), ['add', 'order', 'find', 'whole']); assert.equal(await page.isDisabled('[data-t=undo]'), true);
+  assert.deepEqual(page.problems, []); await page.context().close();
+});
+
 test('en el móvil, Guardar abre el menú de compartir con el archivo', async () => {
   const page = await visit({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   await page.evaluate(() => { Object.defineProperty(navigator, 'canShare', { value: d => d.files.length === 1 }); Object.defineProperty(navigator, 'share', { value: async d => { window.sent = [d.files[0].name, d.files[0].type, d.files[0].size > 1e5]; } }); });

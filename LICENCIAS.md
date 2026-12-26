@@ -4,7 +4,7 @@
 |---|---|---|
 | node-unrar-js 2.0.2, de Jianrong Yu | `js/vendor-unrar.js` | MIT |
 | UnRAR, de Alexander Roshal (compilado a WebAssembly) | dentro de `js/vendor-unrar.js` | Licencia de UnRAR |
-| Figtree | `fonts/figtree-*.woff2` | [SIL Open Font License 1.1](fonts/Figtree-OFL.txt) |
+| Libre Franklin | `fonts/libre-franklin-*.woff2` | [SIL Open Font License 1.1](fonts/LibreFranklin-OFL.txt) |
 | Londrina Solid | `fonts/londrina-*.woff2` | [SIL Open Font License 1.1](fonts/LondrinaSolid-OFL.txt) |
 
 La muestra «El faro dormido» (`js/sample.js`) y el icono son dibujos originales de este proyecto.

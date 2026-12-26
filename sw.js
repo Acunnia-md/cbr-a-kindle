@@ -4,7 +4,7 @@ const CACHE = 'cbr-a-kindle';
 const FILES = [
   './', 'css/app.css', 'manifest.webmanifest',
   'js/panels.js', 'js/archive.js', 'js/render.js', 'js/book.js', 'js/sample.js', 'js/app.js', 'js/worker.js', 'js/vendor-unrar.js',
-  'fonts/figtree-latin-400-normal.woff2', 'fonts/figtree-latin-600-normal.woff2', 'fonts/figtree-latin-800-normal.woff2', 'fonts/londrina-solid-latin-900-normal.woff2',
+  'fonts/libre-franklin-latin-wght-normal.woff2', 'fonts/londrina-solid-latin-900-normal.woff2',
   'icons/icon.svg', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png',
 ];
 
