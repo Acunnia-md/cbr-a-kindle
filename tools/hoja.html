@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="es">
+<!-- Hoja de contactos para afinar el detector: abre un cómic y enseña todas las páginas con sus viñetas numeradas.
+     npm start y luego /tools/hoja.html. Añade ?desde=20&hasta=60 para ver solo un tramo y ?ancho=340 para verlas más grandes. -->
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Hoja de contactos</title>
+<base href="../">
+<style>body{margin:16px;font:15px/1.5 system-ui,sans-serif;background:#ddd;color:#111}#hoja{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}figure{margin:0;position:relative}canvas{display:block}figcaption{position:absolute;left:0;top:0;background:#111;color:#7f7;padding:0 6px;font-weight:700}.duda figcaption{background:#c00;color:#fff}</style>
+</head>
+<body>
+<input type="file" id="file"> <span id="sum">Elige un CBR o CBZ.</span>
+<div id="hoja"></div>
+<script src="js/panels.js"></script>
+<script src="js/archive.js"></script>
+<script src="js/render.js"></script>
+<script>
+const q = new URLSearchParams(location.search), from = +q.get('desde') || 1, to = +q.get('hasta') || Infinity, width = +q.get('ancho') || 240, sum = document.getElementById('sum');
+const canvas = (w, h) => { const c = document.createElement('canvas'); c.width = Math.round(w); c.height = Math.round(h); return c; };
+document.getElementById('file').onchange = e => {
+  const hoja = document.getElementById('hoja'), blobs = []; hoja.replaceChildren(); let names = [];
+  Archive.open(e.target.files[0], async m => {
+    if (m.type === 'error') sum.textContent = m.message;
+    if (m.type === 'index') names = m.names;
+    if (m.type === 'page') blobs[m.i] = m.blob;
+    if (m.type !== 'end') return;
+    let ms = 0, n = 0, total = 0; const result = window.HOJA = [];
+    for (let i = from - 1; i < Math.min(names.length, to); i++) {
+      if (!blobs[i]) continue;
+      const img = await Render.decode(blobs[i]), full = canvas(img.width, img.height), c = full.getContext('2d', { willReadFrequently: true }); c.drawImage(img, 0, 0);
+      const t = performance.now(), best = Panels.find(c.getImageData(0, 0, full.width, full.height).data, full.width, full.height, q.get('manga') === '1', false)[0]; ms += performance.now() - t;
+      const v = canvas(width, width * full.height / full.width), d = v.getContext('2d'); d.imageSmoothingQuality = 'high'; d.drawImage(full, 0, 0, v.width, v.height);
+      d.lineWidth = 2; d.strokeStyle = '#ff003c'; d.font = 'bold 14px sans-serif'; d.textAlign = 'center'; d.textBaseline = 'middle';
+      best.boxes.forEach((b, k) => { d.strokeRect(b.x * v.width, b.y * v.height, b.w * v.width, b.h * v.height); const x = (b.x + b.w / 2) * v.width, y = (b.y + b.h / 2) * v.height; d.fillStyle = '#ff003c'; d.beginPath(); d.arc(x, y, 11, 0, 7); d.fill(); d.fillStyle = '#fff'; d.fillText(k + 1, x, y); });
+      const f = document.createElement('figure'); f.className = best.review ? 'duda' : ''; f.append(v, Object.assign(document.createElement('figcaption'), { textContent: i + 1 })); hoja.append(f);
+      result.push({ page: i + 1, review: best.review, boxes: best.boxes }); n++; total += best.boxes.length; full.width = 1; Render.release(img);
+      sum.textContent = `${n} páginas · ${total} viñetas · ${Math.round(ms / n)} ms por página`; await new Promise(r => setTimeout(r));
+    }
+    document.body.dataset.done = n;
+  });
+};
+</script>
+</body>
+</html>

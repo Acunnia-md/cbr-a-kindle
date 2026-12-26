@@ -1,0 +1,13 @@
+node_modules/
+test-results/
+.DS_Store
+
+# Nunca subas cómics ni libros generados: tienen derechos de autor.
+*.cbr
+*.cbz
+*.rar
+*.cb7
+*.epub
+*.pdf
+*.mobi
+*.azw3
