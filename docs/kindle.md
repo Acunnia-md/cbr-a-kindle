@@ -20,8 +20,8 @@ Comprobado en diciembre de 2026 con las guías de Amazon y con epubcheck. **Sin 
 
 Varios cómics abiertos juntos hacen un solo libro (`divide` en `js/book.js`):
 
-- Se corta entre cómic y cómic, y las partes quedan de un peso parecido. Un cómic solo se parte por dentro cuando él solo pasa del límite, y sus trozos no se mezclan con otro.
-- Con «Un archivo por cómic» (`each`), cada uno va aparte y la numeración «1/3» es la de la colección entera.
+- Se corta entre cómic y cómic, y las partes quedan de un peso parecido. Un cómic solo se parte por dentro cuando él solo pasa del límite; si a un trozo le sobra sitio, puede compartir archivo con el cómic de al lado.
+- Con «Un archivo por cómic» (`each`), cada uno va aparte, también los trozos del que no cabe, y la numeración «1/3» es la de la colección entera.
 - La portada de cada parte es la del cómic por el que empieza.
 - El índice lleva una entrada por cómic. Si el archivo contiene uno solo, una por página, contadas desde la portada de ese cómic.
 - El sentido de lectura es de todo el libro, porque así lo guarda el EPUB: vale el del primer cómic que se abre.

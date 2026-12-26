@@ -66,6 +66,10 @@ test('las partes de una colección quedan compensadas, sin pasarse del límite n
   const files = await build(shelf([2, 2, 2, 6]), { limit: 5 }); assert.deepEqual(files.map(names), [['Faro 1', 'Faro 2', 'Faro 3'], ['Faro 4']]); for (const f of files) assert.ok(f.data.length < 5e6);
 });
 
+test('un trozo de un cómic partido comparte archivo con el de al lado si cabe', async () => {
+  const files = await build(shelf([8, 2]), { limit: 4.3 }); assert.deepEqual(files.map(names), [['Faro 1'], ['Faro 1', 'Faro 2']]); for (const f of files) assert.ok(f.data.length < 4.3e6);
+});
+
 test('un archivo por cómic, y el que no cabe se parte sin mezclarse con los demás', async () => {
   const each = await build(shelf([2, 3, 2]), { each: true }); assert.deepEqual(each.map(names), [['Faro 1'], ['Faro 2'], ['Faro 3']]); assert.deepEqual(texts, ['1/3', '1/3', '2/3', '2/3', '3/3', '3/3']);
   assert.deepEqual(index(unzip(each[1].data)), ['Portada', 'Página 2', 'Página 3'], 'cada cómic cuenta sus páginas desde el principio');
