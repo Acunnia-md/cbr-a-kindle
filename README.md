@@ -39,6 +39,6 @@ npm run test:e2e   # la web entera en un navegador
 
 ## Créditos
 
-El lector RAR es [UnRAR](https://www.rarlab.com), de Alexander Roshal, a través de [node-unrar-js](https://github.com/YuJianrong/node-unrar.js). Las letras son Figtree y Londrina Solid. Sus licencias están en [LICENCIAS.md](LICENCIAS.md).
+El lector RAR es [UnRAR](https://www.rarlab.com), de Alexander Roshal, a través de [node-unrar-js](https://github.com/YuJianrong/node-unrar.js). Las letras son Libre Franklin y Londrina Solid. Sus licencias están en [LICENCIAS.md](LICENCIAS.md).
 
 Proyecto personal, sin relación con Amazon.

@@ -5,8 +5,8 @@
 <title>CBR a Kindle guiado</title>
 <meta name="description" content="Convierte cómics CBR y CBZ en EPUB o PDF para Kindle con lectura guiada viñeta a viñeta. Todo ocurre en tu navegador: el cómic no se sube a ningún sitio.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#22abe2" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#0a4c6b" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#c8cbc6" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1e201e" media="(prefers-color-scheme: dark)">
 <meta name="apple-mobile-web-app-title" content="CBR a Kindle">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
@@ -16,7 +16,6 @@
 <body>
 
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
-<symbol id="i-open" viewBox="0 0 24 24"><path d="M3 19V5h6l2 3h10v3M3 19l3-8h16l-3 8z"/></symbol>
 <symbol id="i-add" viewBox="0 0 24 24"><path d="M4 4h16v16H4zM12 8v8M8 12h8"/></symbol>
 <symbol id="i-del" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/></symbol>
 <symbol id="i-cols" viewBox="0 0 24 24"><path d="M3 5h18v14H3zM12 5v14"/></symbol>
@@ -31,17 +30,26 @@
 <symbol id="i-next" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></symbol>
 </svg>
 
-
-<section class="desk band" id="desk" aria-label="Cómic">
-  <header class="top">
-    <h1>CBR a Kindle guiado</h1>
-    <input class="file" type="file" id="file">
-    <label class="btn red" for="file"><svg class="i"><use href="#i-open"/></svg><span id="openText">Abrir cómic</span></label>
-  </header>
+<header class="top band">
+  <h1>CBR a Kindle guiado</h1>
   <div class="facts"><b id="name">Muestra: El faro dormido</b><span id="sum">Dibujando la muestra…</span><button type="button" id="doubt" hidden></button></div>
+  <div class="open"><input class="file" type="file" id="file"><label class="btn" for="file" id="openText">Abrir cómic</label></div>
   <div class="bar" id="bar" hidden><i></i></div>
+</header>
 
-  <div class="work">
+<main>
+<section class="desk" id="desk" aria-label="Cómic">
+  <div class="work band">
+    <div class="side">
+      <div class="tabs" role="tablist" aria-label="Qué ver">
+        <button role="tab" id="tabEdit" aria-selected="true" aria-controls="board">Revisar viñetas</button>
+        <button role="tab" id="tabRead" aria-selected="false" aria-controls="reader">Probar lectura</button>
+      </div>
+      <div class="nav"><button class="bare" id="prev" aria-label="Página anterior"><svg class="i"><use href="#i-prev"/></svg></button><span id="where">Página 1</span><button class="bare" id="next" aria-label="Página siguiente"><svg class="i"><use href="#i-next"/></svg></button><span class="past" id="past"></span></div>
+      <p id="hint" role="status">Toca una viñeta para moverla, partirla o borrarla.</p>
+      <div class="tools" id="tools" role="toolbar" aria-label="Corregir viñetas"></div>
+      <button class="main" id="sideGo">Crear EPUB</button>
+    </div>
     <div class="stage">
       <div id="board"><img id="pic" alt=""><svg id="route" aria-hidden="true"></svg><div id="boxes"></div><div id="draft" class="box on" hidden></div></div>
       <div id="reader" hidden>
@@ -49,18 +57,9 @@
         <div class="turn"><button id="back"><svg class="i"><use href="#i-prev"/></svg>Atrás</button><button id="fwd">Siguiente<svg class="i"><use href="#i-next"/></svg></button></div>
       </div>
     </div>
-    <div class="side">
-      <div class="seg" role="tablist" aria-label="Qué ver">
-        <button role="tab" id="tabEdit" aria-selected="true" aria-controls="board">Revisar viñetas</button>
-        <button role="tab" id="tabRead" aria-selected="false" aria-controls="reader">Probar lectura</button>
-      </div>
-      <div class="nav"><button id="prev" aria-label="Página anterior"><svg class="i"><use href="#i-prev"/></svg></button><span id="where">Página 1</span><button id="next" aria-label="Página siguiente"><svg class="i"><use href="#i-next"/></svg></button></div>
-      <p id="hint" role="status">Toca una viñeta para moverla o cambiar su tamaño.</p>
-      <div class="tools" id="tools" role="toolbar" aria-label="Corregir viñetas"></div>
-      <button class="red" id="sideGo">Crear EPUB</button>
-    </div>
     <ol class="strip" id="strip" aria-label="Páginas"></ol>
   </div>
+  <div id="dock" class="band"><span id="dockText" role="status"></span><button class="main" id="dockGo">Crear EPUB</button></div>
 </section>
 
 <section class="make band" id="make">
@@ -71,24 +70,26 @@
       <label><input type="radio" name="mode" value="zoom"><b>Panel View de Kindle (EPUB)</b><span>Ves la página entera y amplías cada viñeta con doble toque. Amazon puede quitarlo al convertir: pruébalo antes con pocas páginas.</span></label>
       <label><input type="radio" name="mode" value="pdf"><b>Viñeta a viñeta (PDF)</b><span>Para copiarlo por cable, o si el EPUB te deja alguna página en blanco.</span></label>
     </fieldset>
-    <div class="fields">
+    <fieldset><legend>La pantalla</legend>
       <div><label class="lab" for="device">Tu Kindle</label><select id="device"></select></div>
       <div><label class="lab" for="wide">Viñetas muy anchas</label><select id="wide"><option value="split">Partirlas para ampliar más</option><option value="whole">Dejarlas enteras</option><option value="rotate">Girarlas (lees en horizontal)</option></select></div>
-      <div><label class="lab" for="title">Título</label><input type="text" id="title" autocomplete="off"></div>
-      <div><label class="lab" for="author">Autor</label><input type="text" id="author" autocomplete="off"></div>
-      <div><label class="lab" for="rtl">Sentido de lectura</label><select id="rtl"><option value="0">Occidental, de izquierda a derecha</option><option value="1">Manga, de derecha a izquierda</option></select></div>
-      <div><label class="lab" for="from">Páginas que incluir</label><div class="pair"><input type="number" id="from" min="1" value="1" inputmode="numeric" aria-label="Desde la página"><span>a</span><input type="number" id="to" min="1" value="3" inputmode="numeric" aria-label="Hasta la página"></div></div>
-      <div><label class="lab" for="limit">Tamaño máximo por archivo</label><select id="limit"><option value="190">190 MB, para la web de Amazon</option><option value="45">45 MB, para enviarlo por correo</option><option value="3900">Sin partir, para copiar por cable</option></select></div>
+      <div><label class="lab" for="ground">Fondo alrededor de la viñeta</label><select id="ground"><option value="auto">Según la página</option><option value="white">Blanco</option><option value="black">Negro</option></select></div>
       <div><label class="lab" for="quality">Calidad de imagen</label><select id="quality"><option value="0.92">Alta</option><option value="0.85">Normal</option><option value="0.72">Ligera, ocupa menos</option></select></div>
       <div class="checks">
         <label class="check"><input type="checkbox" id="overview" checked>Enseñar cada página entera antes de sus viñetas</label>
         <label class="check"><input type="checkbox" id="trim" checked>Recortar los márgenes lisos</label>
       </div>
-      <div><label class="lab" for="ground">Fondo alrededor de la viñeta</label><select id="ground"><option value="auto">Según la página</option><option value="white">Blanco</option><option value="black">Negro</option></select></div>
-    </div>
+    </fieldset>
+    <fieldset><legend>El libro</legend>
+      <div><label class="lab" for="title">Título</label><input type="text" id="title" autocomplete="off"></div>
+      <div><label class="lab" for="author">Autor</label><input type="text" id="author" autocomplete="off"></div>
+      <div><label class="lab" for="rtl">Sentido de lectura</label><select id="rtl"><option value="0">Occidental, de izquierda a derecha</option><option value="1">Manga, de derecha a izquierda</option></select></div>
+      <div><label class="lab" for="from">Páginas que incluir</label><div class="pair"><input type="number" id="from" min="1" value="1" inputmode="numeric" aria-label="Desde la página"><span>a</span><input type="number" id="to" min="1" value="3" inputmode="numeric" aria-label="Hasta la página"></div></div>
+      <div><label class="lab" for="limit">Tamaño máximo por archivo</label><select id="limit"><option value="190">190 MB, para la web de Amazon</option><option value="45">45 MB, para enviarlo por correo</option><option value="3900">Sin partir, para copiar por cable</option></select></div>
+    </fieldset>
     <div class="go">
-      <button class="red" id="run" type="submit">Crear EPUB</button>
-      <div id="work" hidden><p id="workText" role="status"></p><div class="bar"><i></i></div><p style="margin-top:8px">Deja esta página abierta y la pantalla encendida hasta que termine.</p><button type="button" id="stop" style="margin-top:12px">Cancelar</button></div>
+      <button class="main" id="run" type="submit">Crear EPUB</button>
+      <div id="work" hidden><p id="workText" role="status"></p><div class="bar"><i></i></div><p>Deja esta página abierta y la pantalla encendida hasta que termine.</p><button type="button" id="stop">Cancelar</button></div>
       <p id="msg" role="alert" hidden></p>
       <div id="files"></div>
     </div>
@@ -97,16 +98,17 @@
 
 <section class="send band" id="send">
   <h2>Llevarlo al Kindle</h2>
-  <div class="ways">
-    <div><h3>Desde el iPhone</h3><ol><li>Pulsa Guardar y elige Kindle en el menú de compartir.</li><li>Si no aparece, guárdalo en Archivos y súbelo a <a href="https://www.amazon.com/sendtokindle" target="_blank" rel="noopener">amazon.com/sendtokindle</a> con tu cuenta.</li></ol></div>
-    <div><h3>Desde el ordenador</h3><ol><li>Arrastra el EPUB a <a href="https://www.amazon.com/sendtokindle" target="_blank" rel="noopener">amazon.com/sendtokindle</a>. Admite hasta 200 MB por archivo.</li><li>El PDF también puedes copiarlo por cable a la carpeta «documents» del Kindle.</li></ol></div>
-    <div><h3>En el Kindle</h3><ol><li>Descárgalo de la biblioteca cuando aparezca.</li><li>Toca el lado derecho para avanzar de viñeta y el izquierdo para volver.</li><li>Si alguna página sale en blanco, retrocede y vuelve a pasar; si se repite, crea el PDF.</li></ol></div>
-  </div>
-  <p class="fine">El cómic no sale de tu dispositivo: se abre, se analiza y se convierte aquí mismo. Úsalo con cómics tuyos y sin protección. Lee CBR (RAR 4 y 5) y CBZ; el lector RAR es UnRAR, de Alexander Roshal, a través de node-unrar-js.</p>
-  <p class="fine">Puedes añadir esta página a la pantalla de inicio: funciona también sin conexión. <a href="https://github.com/Acunnia-md/cbr-a-kindle">Código en GitHub</a>.</p>
+  <div class="way"><h3>Desde el iPhone</h3><p>Pulsa Guardar y elige Kindle en el menú de compartir. Si no aparece, guárdalo en Archivos y súbelo a <a href="https://www.amazon.com/sendtokindle" target="_blank" rel="noopener">amazon.com/sendtokindle</a> con tu cuenta.</p></div>
+  <div class="way"><h3>Desde el ordenador</h3><p>Arrastra el EPUB a <a href="https://www.amazon.com/sendtokindle" target="_blank" rel="noopener">amazon.com/sendtokindle</a>, que admite hasta 200 MB por archivo. El PDF también puedes copiarlo por cable a la carpeta «documents» del Kindle.</p></div>
+  <div class="way"><h3>Ya en el Kindle</h3><p>Descárgalo de la biblioteca cuando aparezca. Toca el lado derecho para avanzar de viñeta y el izquierdo para volver. Si alguna página sale en blanco, retrocede y vuelve a pasar; si se repite, crea el PDF.</p></div>
 </section>
+</main>
 
-<div id="dock" class="band"><span id="dockText"></span><button class="red" id="dockGo">Crear EPUB</button></div>
+<footer class="foot band">
+  <p>El cómic no sale de tu dispositivo: se abre, se analiza y se convierte aquí mismo. Úsalo con cómics tuyos y sin protección. Lee CBR (RAR 4 y 5) y CBZ; el lector RAR es UnRAR, de Alexander Roshal, a través de <span class="nb">node-unrar-js</span>.</p>
+  <p>Puedes añadir esta página a la pantalla de inicio: funciona también sin conexión. <a href="https://github.com/Acunnia-md/cbr-a-kindle">Código en GitHub</a>.</p>
+</footer>
+
 <div id="toast" role="status" hidden></div>
 <div id="drop" hidden>Suelta aquí el cómic</div>
 

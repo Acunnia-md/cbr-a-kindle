@@ -24,9 +24,10 @@ Página web que convierte cómics CBR y CBZ en EPUB o PDF para Kindle, con lectu
 
 1. `npm test` y `npm run test:e2e` pasan. La primera no necesita instalar nada; la segunda pide una vez `npm ci && npx playwright install chromium`. Donde no se pueda descargar Chromium, como en una sesión en la nube, usa el navegador que haya: `CHROME=$(command -v google-chrome chromium | head -1) npm run test:e2e`.
 2. Si toca la interfaz, la has mirado a 390 px y a 1280 px de ancho, en claro y en oscuro (`npm start`).
-3. Si toca el detector o el libro, has cumplido además lo que pide su documento.
+3. Si toca la interfaz, el detector o el libro, has cumplido además lo que pide su documento.
 
 ## Lee antes de tocar
 
 - [docs/detector.md](docs/detector.md): antes de cambiar `js/panels.js`, o si una página sale con viñetas mal partidas o en mal orden.
+- [docs/interfaz.md](docs/interfaz.md): antes de cambiar `index.html`, `css/app.css`, el icono o cualquier texto o botón que se vea.
 - [docs/kindle.md](docs/kindle.md): antes de cambiar `js/book.js` o los dispositivos de `js/render.js`, o si algo falla en un Kindle (portada, tamaño, páginas en blanco, Panel View).
