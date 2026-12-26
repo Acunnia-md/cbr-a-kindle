@@ -43,6 +43,9 @@
     }
   }
 
+  // toc: [[título, destino, capítulo]]. Dónde empieza cada capítulo, o null si solo hay uno.
+  const chapters = toc => (new Set(toc.map(t => t[2])).size > 1 ? toc.filter((t, i) => !i || t[2] !== toc[i - 1][2]).map(t => [t[2] || t[0], t[1]]) : null);
+
   /* ---------- EPUB ---------- */
 
   // pages: [{ title, chapter, shots: [{ blob, alt, tap }] }]. En modo 'zoom', shots[0] es la página y el resto sus viñetas.
@@ -73,9 +76,8 @@
     }
     await z.add('OEBPS/Text/style.css', '@page { margin: 0; }\nbody { display: block; margin: 0; padding: 0; }\nimg { display: block; }\n.page { text-align: center; }\n' + (zoom ? '#PV { position: absolute; width: 100%; height: 100%; top: 0; left: 0; }\n.PV-P { width: 100%; height: 100%; top: 0; left: 0; position: absolute; display: none; }\n' : ''));
 
-    // Índice: capítulos si el archivo venía por carpetas; si no, una entrada por página (o cada diez en tomos largos).
-    const byChapter = new Set(toc.map(t => t[2])).size > 1, step = toc.length > 80 ? 10 : 1;
-    const marks = toc.filter((t, i) => (byChapter ? !i || t[2] !== toc[i - 1][2] : i % step === 0)).map(t => [byChapter && t[2] ? t[2] : t[0], t[1]]);
+    // Índice: los cómics de la colección o las carpetas del archivo; si no hay, una entrada por página (o cada diez en tomos largos).
+    const step = toc.length > 80 ? 10 : 1, marks = chapters(toc) || toc.filter((t, i) => i % step === 0);
     await z.add('OEBPS/nav.xhtml', `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE html>\n<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="${esc(meta.lang)}" xml:lang="${esc(meta.lang)}">\n<head><title>${esc(meta.title)}</title></head>\n<body><nav epub:type="toc" id="toc"><h1>Índice</h1><ol>${marks.map(([t, f]) => `<li><a href="Text/${f}.xhtml">${esc(t)}</a></li>`).join('')}</ol></nav></body>\n</html>\n`);
     await z.add('OEBPS/toc.ncx', `<?xml version="1.0" encoding="UTF-8"?>\n<ncx version="2005-1" xml:lang="${esc(meta.lang)}" xmlns="http://www.daisy.org/z3986/2005/ncx/">\n<head><meta name="dtb:uid" content="${id}"/><meta name="dtb:depth" content="1"/><meta name="dtb:totalPageCount" content="0"/><meta name="dtb:maxPageNumber" content="0"/></head>\n<docTitle><text>${esc(meta.title)}</text></docTitle>\n<navMap>${marks.map(([t, f], i) => `<navPoint id="n${i + 1}" playOrder="${i + 1}"><navLabel><text>${esc(t)}</text></navLabel><content src="Text/${f}.xhtml"/></navPoint>`).join('')}</navMap>\n</ncx>\n`);
     await z.add('OEBPS/content.opf', `<?xml version="1.0" encoding="UTF-8"?>
@@ -124,17 +126,17 @@ ${spine.join('\n')}
     const str = s => '<FEFF' + [...String(s)].map(c => { const p = c.codePointAt(0), u = p > 0xffff ? [0xd800 + ((p - 0x10000) >> 10), 0xdc00 + ((p - 0x10000) & 0x3ff)] : [p]; return u.map(v => num(v.toString(16).toUpperCase())).join(''); }).join('') + '>';
     const w = (o.W * 72 / 300).toFixed(2), h = (o.H * 72 / 300).toFixed(2);
     put('%PDF-1.5\n'); put(new Uint8Array([37, 226, 227, 207, 211, 10]));
-    let next = 5; const kids = [], marks = [];
+    let next = 5; const kids = [], toc = [];
     for (const p of pages) for (const [k, s] of p.shots.entries()) {
       const page = next++, body = next++, img = next++;
-      kids.push(page); if (!k) marks.push([p.title, page]);
+      kids.push(page); if (!k) toc.push([p.title, page, p.chapter]);
       obj(page, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${w} ${h}] /Resources << /XObject << /I ${img} 0 R >> >> /Contents ${body} 0 R >>`);
       const ops = `q ${w} 0 0 ${h} 0 0 cm /I Do Q`;
       obj(body, `<< /Length ${ops.length} >>\nstream\n${ops}\nendstream`);
       at[img] = size; put(`${img} 0 obj\n<< /Type /XObject /Subtype /Image /Width ${o.W} /Height ${o.H} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${s.blob.size} >>\nstream\n`);
       put(s.blob); put('\nendstream\nendobj\n');
     }
-    const first = next; next += marks.length;
+    const marks = chapters(toc) || toc, first = next; next += marks.length;
     marks.forEach(([t, page], i) => obj(first + i, `<< /Title ${str(t)} /Parent 4 0 R /Dest [${page} 0 R /Fit]${i ? ` /Prev ${first + i - 1} 0 R` : ''}${i < marks.length - 1 ? ` /Next ${first + i + 1} 0 R` : ''} >>`));
     obj(1, `<< /Type /Catalog /Pages 2 0 R /Outlines 4 0 R /ViewerPreferences << /Direction /${o.rtl ? 'R2L' : 'L2R'} /DisplayDocTitle true >> /Lang (${meta.lang.replace(/[^\w-]/g, '')}) >>`);
     obj(2, `<< /Type /Pages /Count ${kids.length} /Kids [${kids.map(k => `${k} 0 R`).join(' ')}] >>`);
@@ -149,7 +151,8 @@ ${spine.join('\n')}
 
   const toJpeg = (cv, q) => new Promise((ok, no) => cv.toBlob(b => (b ? ok(b) : no(new Error('el navegador no pudo crear la imagen'))), 'image/jpeg', q));
 
-  // book: { title, author, lang, pages }. tick({ done, total, bytes }) informa del avance; signal permite cancelar.
+  // book: { title, author, lang, pages }. En una colección, page.comic es el cómic de cada página y page.no su número dentro de él, desde 0.
+  // tick({ done, total, bytes }) informa del avance; signal permite cancelar.
   async function build(book, o, tick, signal) {
     const stop = () => { if (signal && signal.aborted) throw new DOMException('Cancelado', 'AbortError'); };
     const cv = document.createElement('canvas'); cv.width = o.W; cv.height = o.H;
@@ -158,11 +161,11 @@ ${spine.join('\n')}
     const range = book.pages.slice(o.from - 1, o.to);
     for (const [k, page] of range.entries()) {
       stop();
-      const no = o.from + k, title = no === 1 ? 'Portada' : 'Página ' + no;
+      const no = o.from + k, own = page.no === undefined ? no : page.no + 1, title = own === 1 ? 'Portada' : 'Página ' + own;
       let img;
       try { img = await Render.decode(page.blob); } catch (_) { skipped.push(no); continue; }
       const views = Render.settle(img, page, Render.screens(page, o)), shots = []; let sum = 0, base = null;
-      if (!front) front = makeFront(img, page, views[0], o);
+      if (!front || front.comic !== page.comic) front = { comic: page.comic, page, view: views[0] };
       for (const v of views) {
         stop();
         Render.draw(c, img, page, v, o);
@@ -177,34 +180,57 @@ ${spine.join('\n')}
         shots.push(shot); sum += blob.size + 1200;
       }
       Render.release(img);
-      all.push({ title, chapter: page.chapter, shots, sum });
+      all.push({ title, chapter: page.chapter, shots, sum, front, opens: front.page === page });
       bytes += sum; screens += shots.length;
       tick({ done: k + 1, total: range.length, bytes });
       await new Promise(r => setTimeout(r)); // deja respirar a la interfaz
     }
     cv.width = cv.height = 1;
     if (!screens) throw new Error('ninguna página se pudo leer');
-    const files = [], ext = o.mode === 'pdf' ? 'pdf' : 'epub', groups = share(all, limit), n = groups.length;
+    const files = [], ext = o.mode === 'pdf' ? 'pdf' : 'epub', groups = divide(all, limit, o.each), n = groups.length;
+    let face = null;
     if (n > 1) await numerals();
     for (const [i, g] of groups.entries()) {
       stop();
       const tag = n > 1 ? `${i + 1}/${n}` : '', title = tag ? `${book.title} (${i + 1} de ${n})` : book.title;
-      const cover = await toJpeg(tag ? stamp(front.art, { x: 0, y: 0, w: front.art.width, h: front.art.height }, tag) : front.art, 0.88);
+      // La portada es la del cómic por el que empieza la parte. Se dibuja ahora, y no al leerla, para no tener un lienzo por cómic en memoria.
+      const { front: start, opens } = g[0], comics = [...new Set(g.map(p => p.front.comic))];
+      if (!face || face.start !== start) { const img = await Render.decode(start.page.blob); face = { start, ...makeFront(img, start.page, start.view, o) }; Render.release(img); }
+      const cover = await toJpeg(tag ? stamp(face.art, { x: 0, y: 0, w: face.art.width, h: face.art.height }, tag) : face.art, 0.88);
       // Cada parte empieza por la portada con su número: en los PDF, Kindle usa la primera página como portada.
       if (tag) {
-        const blob = await toJpeg(stamp(front.screen, front.at, tag), o.quality);
-        if (!i && front.own) g[0].shots[0].blob = blob; else g.unshift({ title: 'Portada', chapter: g[0].chapter, shots: [{ blob, alt: `Portada, parte ${i + 1} de ${n}` }] });
+        const blob = await toJpeg(stamp(face.screen, face.at, tag), o.quality);
+        if (opens && face.own) g[0].shots[0].blob = blob; else g.unshift({ title: 'Portada', chapter: g[0].chapter, shots: [{ blob, alt: `Portada, parte ${i + 1} de ${n}` }] });
       }
       const meta = { title, author: book.author, lang: book.lang || 'es', cover };
       const blob = await (o.mode === 'pdf' ? pdf : epub)(g, meta, o);
-      files.push({ name: fileName(book.title) + (tag ? ` ${i + 1} de ${n}` : '') + '.' + ext, blob, pages: g.length, screens: g.reduce((s, p) => s + p.shots.length, 0) });
+      files.push({ name: fileName(book.title) + (tag ? ` ${i + 1} de ${n}` : '') + '.' + ext, blob, comics, pages: g.length, screens: g.reduce((s, p) => s + p.shots.length, 0) });
     }
     return { files, screens, skipped };
   }
 
+  const weight = pages => pages.reduce((s, p) => s + p.sum, 0);
+
+  // Una colección se corta entre cómic y cómic; por dentro, solo el que no cabe en un archivo. each: cada cómic va aparte.
+  function divide(pages, limit, each) {
+    const comics = [];
+    for (const p of pages) { if (!comics.length || comics.at(-1)[0].front !== p.front) comics.push([]); comics.at(-1).push(p); }
+    const blocks = comics.flatMap(c => share(c, limit));
+    return each || comics.length < 2 ? blocks : pack(blocks, limit);
+  }
+
+  // Junta bloques seguidos en los archivos justos y, entre los repartos posibles, elige el que deja más pequeño el archivo mayor.
+  function pack(blocks, limit) {
+    const w = blocks.map(weight);
+    const fill = cap => { const out = []; let room = Infinity; blocks.forEach((b, i) => { if (room + w[i] > cap) { out.push([]); room = 0; } out.at(-1).push(...b); room += w[i]; }); return out; };
+    const n = fill(limit).length; let low = Math.max(...w), cap = Math.max(limit, low);
+    while (cap - low > 1000) { const mid = (low + cap) / 2; if (fill(mid).length <= n) cap = mid; else low = mid; }
+    return fill(cap);
+  }
+
   // Reparte las páginas en los archivos justos para no pasar del límite, todos de un tamaño parecido.
   function share(pages, limit) {
-    const total = pages.reduce((s, p) => s + p.sum, 0);
+    const total = weight(pages);
     for (let n = Math.ceil(total / limit); ; n++) {
       const out = [[]]; let size = 0, left = total, room = 0;
       for (const p of pages) {
@@ -247,5 +273,14 @@ ${spine.join('\n')}
 
   const fileName = s => (String(s).normalize('NFC').replace(/[^\p{L}\p{N} ._-]+/gu, ' ').replace(/\s+/g, ' ').replace(/^[ .]+|[ .]+$/g, '').slice(0, 90) || 'comic');
 
-  root.Book = { build, fileName, Zip };
+  // Nombre de una colección: lo que comparten los títulos al principio, sin número ni «tomo». Con «Faro 01» y «Faro 02», «Faro».
+  function common(titles) {
+    const [a] = titles, word = c => /[\p{L}\p{N}]/u.test(c || ''); let n = 0;
+    while (n < a.length && titles.every(t => t[n] === a[n])) n++;
+    while (n && word(a[n - 1]) && titles.some(t => word(t[n]))) n--; // nada de palabras o números a medias
+    const name = a.slice(0, n).replace(/[\s\-–—:;,.#([]+((vol|volumen|tomo|n[ºo°]|n\.º|n[uú]m|n[uú]mero|cap|cap[ií]tulo|parte)[\s.]*)?[\s\-–—:;,.#([]*$/i, '');
+    return name.length > 2 ? name : 'Colección';
+  }
+
+  root.Book = { build, fileName, common, Zip };
 })(self);

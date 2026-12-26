@@ -16,6 +16,17 @@ Comprobado en diciembre de 2026 con las guías de Amazon y con epubcheck. **Sin 
 - Send to Kindle ya no acepta MOBI ni AZW.
 - En Colorsoft hay informes de páginas en blanco con EPUB de cómics (https://github.com/ciromattia/kcc/issues/768). La salida es el PDF.
 
+## Colecciones
+
+Varios cómics abiertos juntos hacen un solo libro (`divide` en `js/book.js`):
+
+- Se corta entre cómic y cómic, y las partes quedan de un peso parecido. Un cómic solo se parte por dentro cuando él solo pasa del límite; si a un trozo le sobra sitio, puede compartir archivo con el cómic de al lado.
+- Con «Un archivo por cómic» (`each`), cada uno va aparte, también los trozos del que no cabe, y la numeración «1/3» es la de la colección entera.
+- La portada de cada parte es la del cómic por el que empieza.
+- El índice lleva una entrada por cómic. Si el archivo contiene uno solo, una por página, contadas desde la portada de ese cómic.
+- El sentido de lectura es de todo el libro, porque así lo guarda el EPUB: vale el del primer cómic que se abre.
+- Todas las pantallas se guardan en memoria hasta saber en cuántas partes se divide, porque el número total va en las portadas. Es lo que limita el tamaño de una colección en el móvil.
+
 ## Decisiones que no se ven en el código
 
 - `page-spread-center` funciona en Kindle pero no pasa epubcheck, así que las páginas alternan `left` y `right`.
@@ -25,4 +36,4 @@ Comprobado en diciembre de 2026 con las guías de Amazon y con epubcheck. **Sin 
 
 ## Antes de dar por bueno un cambio
 
-Valida un EPUB de cada modo con [epubcheck](https://github.com/w3c/epubcheck): 0 errores y 0 avisos. Los PDF, con `qpdf --check`. Crea además uno dividido en partes (baja el límite de tamaño) y mira sus portadas.
+Valida un EPUB de cada modo con [epubcheck](https://github.com/w3c/epubcheck): 0 errores y 0 avisos. Los PDF, con `qpdf --check`. Crea además uno dividido en partes (baja el límite de tamaño) y una colección, y mira sus portadas y su índice.

@@ -8,8 +8,8 @@ import { createRequire } from 'node:module';
 import { chromium } from 'playwright';
 import { serve } from '../../tools/serve.mjs';
 
-const { makeRar5, unzip } = createRequire(import.meta.url)('../helpers.js');
-let site, browser, comic;
+const { makeRar5, makeZip, unzip } = createRequire(import.meta.url)('../helpers.js');
+let site, browser, comic, sheets;
 
 const INFO = '<?xml version="1.0"?><ComicInfo><Series>Faro &amp; Cía</Series><Number>3</Number><Writer>Nadie</Writer></ComicInfo>';
 
@@ -34,7 +34,7 @@ before(async () => {
   site = await serve(); browser = await chromium.launch({ executablePath: process.env.CHROME || undefined, args: ['--no-sandbox'], env: { ...process.env, LC_ALL: 'C.UTF-8' } }); // sin UTF-8, Chrome pierde los nombres con tildes
   // El cómic de prueba se hace con las páginas de la muestra, que dibuja la propia web.
   const page = await visit(), pages = await page.evaluate(async () => Promise.all((await Sample.load()).map(async p => Array.from(new Uint8Array(await p.blob.arrayBuffer())))));
-  comic = makeRar5([...pages.map((p, i) => [`Faro/página ${i + 1}.jpg`, Buffer.from(p)]).reverse(), ['Faro/ComicInfo.xml', Buffer.from(INFO)]]); await page.context().close();
+  sheets = pages.map(p => Buffer.from(p)); comic = makeRar5([...sheets.map((p, i) => [`Faro/página ${i + 1}.jpg`, p]).reverse(), ['Faro/ComicInfo.xml', Buffer.from(INFO)]]); await page.context().close();
 });
 after(async () => { await browser?.close(); site?.close(); });
 
@@ -80,6 +80,52 @@ test('en el móvil, Guardar abre el menú de compartir con el archivo', async ()
   await page.evaluate(() => { Object.defineProperty(navigator, 'canShare', { value: d => d.files.length === 1 }); Object.defineProperty(navigator, 'share', { value: async d => { window.sent = [d.files[0].name, d.files[0].type, d.files[0].size > 1e5]; } }); });
   await page.evaluate(() => document.getElementById('run').click()); await page.waitForSelector('#files button', { timeout: 60000 }); await page.tap('#files button');
   assert.deepEqual(await page.evaluate(() => window.sent), ['El faro dormido.epub', 'application/epub+zip', true]); await page.context().close();
+});
+
+// Tres cómics de 3, 2 y 1 páginas, elegidos en desorden, y si se pide uno que no se puede abrir.
+const shelf = broken => { const zip = (...k) => makeZip(k.map((n, i) => [`${i + 1}.jpg`, sheets[n]])), file = (name, buffer) => ({ name, mimeType: 'application/octet-stream', buffer }); return [file('Faro 10.cbz', zip(1)), file('Faro 2.cbr', makeRar5([['1.jpg', sheets[2]], ['2.jpg', sheets[0]]])), file('Faro 1.cbz', zip(0, 1, 2)), ...(broken ? [file('Faro 3.cbz', Buffer.from('%PDF-1.5'))] : [])]; };
+async function openShelf(page, broken) { await page.setInputFiles('#file', shelf(broken)); await page.waitForFunction(() => /^3 cómics/.test(document.getElementById('sum').textContent)); await ready(page); }
+const rows = page => page.locator('#comics b').allTextContents();
+
+test('varios cómics se abren juntos como una colección, en orden, y se guardan todos los archivos de una vez', async () => {
+  const page = await visit(); await openShelf(page, true);
+  assert.deepEqual(await rows(page), ['Faro 1', 'Faro 2', 'Faro 10']); assert.equal(await page.inputValue('#title'), 'Faro'); assert.match(await page.textContent('#sum'), /^3 cómics, 6 páginas/);
+  assert.match(await page.textContent('#notes'), /^Faro 3: Es un PDF/); // el que no se abre queda dicho y no estorba a los demás
+  await page.selectOption('#which', { label: 'Faro 10' }); assert.equal(await page.textContent('#where'), 'Página 6 de 6');
+
+  const [toc] = Object.entries(unzip((await download(page)).data)).filter(([n]) => n.endsWith('nav.xhtml')).map(([, d]) => [...d.toString().matchAll(/<a [^>]+>(.*?)<\/a>/g)].map(m => m[1])); assert.deepEqual(toc, ['Faro 1', 'Faro 2', 'Faro 10']);
+  await page.selectOption('#pack', 'each'); await page.evaluate(() => document.getElementById('run').click()); await page.waitForFunction(() => document.querySelectorAll('#files button').length === 4, null, { timeout: 60000 });
+  assert.ok(await page.evaluate(() => { const r = document.querySelector('#files button').getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; }), '«Guardar todos» queda a la vista');
+  const got = []; page.on('download', d => got.push(d.suggestedFilename())); await page.click('#files button.main'); await page.waitForFunction(() => /otra vez/.test(document.querySelector('#files button').textContent)); await page.waitForTimeout(300);
+  assert.deepEqual(got, ['Faro 1 de 3.epub', 'Faro 2 de 3.epub', 'Faro 3 de 3.epub']); assert.match(await page.locator('#files span').nth(3).textContent(), /^Faro 10\. /);
+  assert.deepEqual(page.problems, []); await page.context().close();
+});
+
+test('la colección se amplía, se reordena y se recorta sin perder las correcciones de cada cómic', async () => {
+  const page = await visit({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }), [ten, two, one] = shelf(); const at = () => page.textContent('#where');
+  const wait = n => page.waitForFunction(k => new RegExp(k).test(document.getElementById('sum').textContent), n).then(() => ready(page));
+  await page.setInputFiles('#file', two); await wait('^2 páginas'); assert.equal(await page.isVisible('#comics'), false); const n = await panels(page);
+  await page.locator('#boxes .box').first().tap(); await page.tap('[data-t=del]'); assert.equal(await panels(page), n - 1);
+  await page.setInputFiles('#more', [one, two]); await wait('^2 cómics, 5 páginas'); assert.deepEqual(await rows(page), ['Faro 2', 'Faro 1'], 'el repetido no entra dos veces');
+  await page.tap('[aria-label="Subir Faro 1"]'); assert.deepEqual(await rows(page), ['Faro 1', 'Faro 2']); assert.equal(await at(), 'Página 4 de 5', 'sigue en la página que miraba'); assert.equal(await panels(page), n - 1);
+  await page.tap('[data-t=undo]'); assert.equal(await panels(page), n, 'deshacer sigue a la página, no al número'); await page.tap('[data-t=redo]');
+  await page.setInputFiles('#more', ten); await wait('^3 cómics'); await page.tap('[aria-label="Quitar Faro 1"]'); assert.deepEqual(await rows(page), ['Faro 2', 'Faro 10']); assert.equal(await at(), 'Página 1 de 3');
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'la página se desborda a lo ancho');
+  await page.reload(); await ready(page); await openShelf(page); assert.equal(await page.selectOption('#which', { label: 'Faro 2' }).then(at), 'Página 4 de 6'); assert.equal(await panels(page), n - 1, 'corregido suelto, vale también en la colección');
+  assert.deepEqual(page.problems, []); await page.context().close();
+});
+
+test('en el móvil, Guardar todos comparte los archivos juntos', async () => {
+  const page = await visit({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  await page.evaluate(() => { Object.defineProperty(navigator, 'canShare', { value: () => true }); Object.defineProperty(navigator, 'share', { value: async d => { window.sent = d.files.map(f => f.name); } }); });
+  await openShelf(page); await page.selectOption('#pack', 'each'); await page.evaluate(() => document.getElementById('run').click()); await page.waitForFunction(() => document.querySelectorAll('#files button').length === 4, null, { timeout: 60000 }); await page.tap('#files button.main');
+  assert.deepEqual(await page.evaluate(() => window.sent), ['Faro 1 de 3.epub', 'Faro 2 de 3.epub', 'Faro 3 de 3.epub']); await page.context().close();
+});
+
+test('si no se abre ningún archivo, se dice por qué y sigue lo que había', async () => {
+  const page = await visit(), bad = n => ({ name: n, mimeType: 'application/octet-stream', buffer: Buffer.from('%PDF-1.5') }); await page.setInputFiles('#file', [bad('Uno.cbz'), bad('Dos.cbz')]);
+  await page.waitForFunction(() => /Dos: .*Uno: /.test(document.getElementById('toast').textContent)); assert.match(await page.textContent('#name'), /^Muestra/); assert.equal(await page.textContent('#openText'), 'Abrir cómics'); assert.equal(await panels(page), 4);
+  assert.deepEqual(page.problems, []); await page.context().close();
 });
 
 test('después de la primera visita funciona sin conexión', async () => {
