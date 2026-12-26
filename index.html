@@ -26,6 +26,8 @@
 <symbol id="i-page" viewBox="0 0 24 24"><path d="M6 3h12v18H6z"/></symbol>
 <symbol id="i-undo" viewBox="0 0 24 24"><path d="M4 9h10a6 6 0 0 1 0 12H9M8 5L4 9l4 4"/></symbol>
 <symbol id="i-redo" viewBox="0 0 24 24"><path d="M20 9H10a6 6 0 0 0 0 12h5M16 5l4 4-4 4"/></symbol>
+<symbol id="i-up" viewBox="0 0 24 24"><path d="M5 15l7-7 7 7"/></symbol>
+<symbol id="i-down" viewBox="0 0 24 24"><path d="M5 9l7 7 7-7"/></symbol>
 <symbol id="i-prev" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
 <symbol id="i-next" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></symbol>
 </svg>
@@ -33,7 +35,7 @@
 <header class="top band">
   <h1>CBR a Kindle guiado</h1>
   <div class="facts"><b id="name">Muestra: El faro dormido</b><span id="sum">Dibujando la muestra…</span><button type="button" id="doubt" hidden></button></div>
-  <div class="open"><input class="file" type="file" id="file"><label class="btn" for="file" id="openText">Abrir cómic</label></div>
+  <div class="open"><input class="file" type="file" id="file" multiple><label class="btn" for="file" id="openText">Abrir cómics</label></div>
   <div class="bar" id="bar" hidden><i></i></div>
 </header>
 
@@ -46,6 +48,7 @@
         <button role="tab" id="tabRead" aria-selected="false" aria-controls="reader">Probar lectura</button>
       </div>
       <div class="nav"><button class="bare" id="prev" aria-label="Página anterior"><svg class="i"><use href="#i-prev"/></svg></button><span id="where">Página 1</span><button class="bare" id="next" aria-label="Página siguiente"><svg class="i"><use href="#i-next"/></svg></button><span class="past" id="past"></span></div>
+      <select id="which" aria-label="Cómic de la colección" hidden></select>
       <p id="hint" role="status">Toca una viñeta para moverla, partirla o borrarla.</p>
       <div class="tools" id="tools" role="toolbar" aria-label="Corregir viñetas"></div>
       <button class="main" id="sideGo">Crear EPUB</button>
@@ -64,6 +67,12 @@
 
 <section class="make band" id="make">
   <h2>Crear el archivo</h2>
+  <fieldset class="shelf" id="shelf" hidden><legend>Colección</legend>
+    <p id="shelfText"></p>
+    <ol class="comics" id="comics" hidden></ol>
+    <ul class="notes" id="notes" aria-label="Avisos" hidden></ul>
+    <div><input class="file" type="file" id="more" multiple><label class="btn" for="more">Añadir cómics</label></div>
+  </fieldset>
   <form id="form">
     <fieldset class="modes" id="modes"><legend>Cómo se guía la lectura</legend>
       <label><input type="radio" name="mode" value="pages" checked><b>Viñeta a viñeta (EPUB)</b><span>Cada toque pasa a la viñeta siguiente, a pantalla completa. No depende de ninguna función especial del Kindle.</span></label>
@@ -85,6 +94,7 @@
       <div><label class="lab" for="author">Autor</label><input type="text" id="author" autocomplete="off"></div>
       <div><label class="lab" for="rtl">Sentido de lectura</label><select id="rtl"><option value="0">Occidental, de izquierda a derecha</option><option value="1">Manga, de derecha a izquierda</option></select></div>
       <div><label class="lab" for="from">Páginas que incluir</label><div class="pair"><input type="number" id="from" min="1" value="1" inputmode="numeric" aria-label="Desde la página"><span>a</span><input type="number" id="to" min="1" value="3" inputmode="numeric" aria-label="Hasta la página"></div></div>
+      <div id="packing" hidden><label class="lab" for="pack">Reparto de la colección</label><select id="pack"><option value="join">Varios cómics por archivo, los que quepan</option><option value="each">Un archivo por cómic</option></select></div>
       <div><label class="lab" for="limit">Tamaño máximo por archivo</label><select id="limit"><option value="190">190 MB, para la web de Amazon</option><option value="45">45 MB, para enviarlo por correo</option><option value="3900">Sin partir, para copiar por cable</option></select></div>
     </fieldset>
     <div class="go">
@@ -98,8 +108,8 @@
 
 <section class="send band" id="send">
   <h2>Llevarlo al Kindle</h2>
-  <div class="way"><h3>Desde el iPhone</h3><p>Pulsa Guardar y elige Kindle en el menú de compartir. Si no aparece, guárdalo en Archivos y súbelo a <a href="https://www.amazon.com/sendtokindle" target="_blank" rel="noopener">amazon.com/sendtokindle</a> con tu cuenta.</p></div>
-  <div class="way"><h3>Desde el ordenador</h3><p>Arrastra el EPUB a <a href="https://www.amazon.com/sendtokindle" target="_blank" rel="noopener">amazon.com/sendtokindle</a>, que admite hasta 200 MB por archivo. El PDF también puedes copiarlo por cable a la carpeta «documents» del Kindle.</p></div>
+  <div class="way"><h3>Desde el iPhone</h3><p>Pulsa Guardar y elige Kindle en el menú de compartir. Si no aparece, y con varios archivos puede pasar, guárdalos en Archivos y súbelos a <a href="https://www.amazon.com/sendtokindle" target="_blank" rel="noopener">amazon.com/sendtokindle</a> con tu cuenta.</p></div>
+  <div class="way"><h3>Desde el ordenador</h3><p>Arrastra el EPUB a <a href="https://www.amazon.com/sendtokindle" target="_blank" rel="noopener">amazon.com/sendtokindle</a>, que admite hasta 200 MB por archivo. Con «Guardar todos», el navegador puede pedirte permiso para descargar varios archivos. El PDF también puedes copiarlo por cable a la carpeta «documents» del Kindle.</p></div>
   <div class="way"><h3>Ya en el Kindle</h3><p>Descárgalo de la biblioteca cuando aparezca. Toca el lado derecho para avanzar de viñeta y el izquierdo para volver. Si alguna página sale en blanco, retrocede y vuelve a pasar; si se repite, crea el PDF.</p></div>
 </section>
 </main>
@@ -110,7 +120,7 @@
 </footer>
 
 <div id="toast" role="status" hidden></div>
-<div id="drop" hidden>Suelta aquí el cómic</div>
+<div id="drop" hidden>Suelta aquí los cómics</div>
 
 <script src="js/panels.js"></script>
 <script src="js/archive.js"></script>

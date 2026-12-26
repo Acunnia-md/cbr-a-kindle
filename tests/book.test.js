@@ -45,6 +45,38 @@ test('si la primera pantalla era una viñeta, la portada numerada se añade tamb
   const files = await build(book(12, PANELS), { limit: 3.5, overview: false }); assert.equal(spine(unzip(files[0].data))[0], `Portada, parte 1 de ${files.length}`);
 });
 
+// Colección de cómics con tantas páginas como se diga: [3, 5] son dos cómics.
+const shelf = counts => ({ title: 'Faro', author: '', lang: 'es', pages: counts.flatMap((n, c) => { const comic = { title: `Faro ${c + 1}` }; return book(n).pages.map((p, k) => ({ ...p, comic, no: k, chapter: comic.title })); }) });
+const index = z => [...z['OEBPS/nav.xhtml'].toString().matchAll(/<a href="[^"]+">(.*?)<\/a>/g)].map(m => m[1]);
+const names = f => f.comics.map(c => c.title);
+
+test('una colección que cabe en un archivo va seguida, con un índice por cómic', async () => {
+  const files = await build(shelf([3, 2, 4])), z = unzip(files[0].data); assert.equal(files.length, 1); assert.equal(files[0].name, 'Faro.epub');
+  assert.deepEqual(index(z), ['Faro 1', 'Faro 2', 'Faro 3']); assert.equal(spine(z).filter(t => t === 'Portada').length, 3); assert.deepEqual(texts, []);
+  const [pdf] = await build(shelf([3, 2, 4]), { mode: 'pdf' }); assert.match(pdf.data.toString('latin1'), /\/Type \/Outlines [^>]*\/Count 3 /);
+});
+
+test('al dividir una colección se corta entre cómics y cada parte empieza por la portada del suyo', async () => {
+  const files = await build(shelf([4, 4, 4, 4]), { limit: 4.9 }); // unos 1,3 MB por cómic y sitio para 2,9
+  assert.deepEqual(files.map(names), [['Faro 1', 'Faro 2'], ['Faro 3', 'Faro 4']]); assert.deepEqual(files.map(f => f.name), ['Faro 1 de 2.epub', 'Faro 2 de 2.epub']);
+  for (const f of files) { const s = spine(unzip(f.data)); assert.equal(s[0], 'Portada'); assert.notEqual(s[1], 'Portada', 'la portada numerada sustituye a la del cómic, no se añade otra'); }
+});
+
+test('las partes de una colección quedan compensadas, sin pasarse del límite ni usar archivos de más', async () => {
+  const files = await build(shelf([2, 2, 2, 6]), { limit: 5 }); assert.deepEqual(files.map(names), [['Faro 1', 'Faro 2', 'Faro 3'], ['Faro 4']]); for (const f of files) assert.ok(f.data.length < 5e6);
+});
+
+test('un archivo por cómic, y el que no cabe se parte sin mezclarse con los demás', async () => {
+  const each = await build(shelf([2, 3, 2]), { each: true }); assert.deepEqual(each.map(names), [['Faro 1'], ['Faro 2'], ['Faro 3']]); assert.deepEqual(texts, ['1/3', '1/3', '2/3', '2/3', '3/3', '3/3']);
+  assert.deepEqual(index(unzip(each[1].data)), ['Portada', 'Página 2', 'Página 3'], 'cada cómic cuenta sus páginas desde el principio');
+  const big = await build(shelf([2, 12]), { each: true, limit: 4 }); assert.ok(big.length > 2); assert.deepEqual(big.map(names), [['Faro 1'], ...big.slice(1).map(() => ['Faro 2'])]);
+  assert.equal(spine(unzip(big[2].data))[0], `Portada, parte 3 de ${big.length}`);
+});
+
+test('nombre de la colección: lo que comparten los títulos', () => {
+  for (const [titles, name] of [[['Faro 01', 'Faro 02'], 'Faro'], [['Faro 1', 'Faro 10'], 'Faro'], [['El faro, Vol. 1', 'El faro, Vol. 2'], 'El faro'], [['Faro #3', 'Faro #4'], 'Faro'], [['Faro 2049 1', 'Faro 2049 2'], 'Faro 2049'], [['Faro', 'Faro 2'], 'Faro'], [['Faro - Tomo 1', 'Faro - Tomo 2'], 'Faro'], [['Farola', 'Farero'], 'Colección'], [['Uno', 'Dos'], 'Colección']]) assert.equal(Book.common(titles), name, titles.join(' + '));
+});
+
 test('PDF: una página por pantalla y la tabla de referencias apunta bien', async () => {
   const [f] = await build(book(3), { mode: 'pdf' }), s = f.data.toString('latin1'); assert.match(f.name, /\.pdf$/); assert.match(s, /^%PDF-1\.5/); assert.match(s, /\/Type \/Pages \/Count 9 /);
   const xref = +s.match(/startxref\n(\d+)/)[1]; assert.equal(s.slice(xref, xref + 4), 'xref');

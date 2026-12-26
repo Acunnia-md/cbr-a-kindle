@@ -13,7 +13,7 @@
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (_) { /* sin sitio o sin permiso */ } },
   };
   const OPTS = 'cbr-kindle.ajustes', EDITS = 'cbr-kindle.correcciones';
-  const O = { device: 'KCS', mode: 'pages', overview: true, trim: true, wide: 'split', ground: 'auto', limit: '190', quality: '0.85', ...store.get(OPTS, {}) };
+  const O = { device: 'KCS', mode: 'pages', overview: true, trim: true, wide: 'split', ground: 'auto', limit: '190', pack: 'join', quality: '0.85', ...store.get(OPTS, {}) };
 
   const S = { book: null, cur: 0, sel: -1, view: 'edit', tool: '', picks: [], undo: [], redo: [], step: 0, job: null, files: [] };
   const page = () => S.book && S.book.pages[S.cur];
@@ -21,7 +21,7 @@
   // Opciones completas para dibujar o exportar. scale < 1 solo para la vista previa.
   function options(scale = 1) {
     const d = Render.DEVICES.find(x => x.id === O.device) || Render.DEVICES[0];
-    return { W: Math.round(d.W * scale), H: Math.round(d.H * scale), scale, gray: !!d.gray, mode: O.mode, overview: O.overview, trim: O.trim, wide: O.wide, ground: O.ground, rtl: S.book.rtl, limit: +O.limit, quality: +O.quality, from: S.book.from, to: S.book.to };
+    return { W: Math.round(d.W * scale), H: Math.round(d.H * scale), scale, gray: !!d.gray, mode: O.mode, overview: O.overview, trim: O.trim, wide: O.wide, ground: O.ground, rtl: S.book.rtl, limit: +O.limit, each: O.pack === 'each' && S.book.comics.length > 1, quality: +O.quality, from: S.book.from, to: S.book.to };
   }
 
   /* ---------- trabajadores ---------- */
@@ -44,24 +44,51 @@
   }
 
   /* ---------- abrir ---------- */
+  // Un libro son uno o varios cómics seguidos. Cada cómic tiene sus páginas y sus correcciones; book.pages las junta todas (gather).
+  const blank = o => ({ title: '', author: '', lang: 'es', rtl: false, from: 1, to: 0, comics: [], pages: [], asked: 0, notes: [], ...o });
+  const comicOf = file => ({ file, key: file.name + '|' + file.size, name: cleanTitle(file.name), long: tidy(file.name), title: '', pages: [], state: 'wait' });
+  const forget = pages => { for (const p of pages) for (const u of [p.url, p.thumb]) if (u) URL.revokeObjectURL(u); };
+
   function newBook(b) {
     if (S.job) S.job.abort();
-    if (S.book) for (const p of S.book.pages) for (const u of [p.url, p.thumb]) if (u) URL.revokeObjectURL(u);
-    S.book = { title: '', author: '', lang: 'es', rtl: false, key: '', from: 1, to: 1, pages: [], ...b };
-    Object.assign(S, { cur: 0, sel: -1, tool: '', picks: [], undo: [], redo: [], step: 0, files: [] });
-    $('files').replaceChildren(); $('msg').hidden = true; dropCache();
-    S.saved = S.book.key ? (store.get(EDITS, {})[S.book.key] || {}).p || {} : {};
+    if (S.book) forget(S.book.pages);
+    S.book = b; Object.assign(S, { cur: 0, sel: -1, tool: '', picks: [], undo: [], redo: [], step: 0 }); dropCache(); clearFiles();
+  }
+  const clearFiles = () => { S.files = []; $('files').replaceChildren(); $('msg').hidden = true; };
+
+  function setPages(c, names) {
+    const dir = n => n.split(/[\\/]/).slice(0, -1).pop() || '', many = new Set(names.map(dir)).size > 1, saved = c.key && store.get(EDITS, {})[c.key];
+    c.saved = saved ? saved.p || {} : {};
+    c.pages = names.map((n, no) => ({ name: n, comic: c, no, folder: many ? dir(n) : '', chapter: '', blob: null, state: 'wait', w: 0, h: 0, panels: [], bg: null, trim: null, review: false, thumb: '', url: '' }));
   }
 
-  function setPages(names) {
-    const dir = n => n.split(/[\\/]/).slice(0, -1).pop() || '', many = new Set(names.map(dir)).size > 1;
-    S.book.pages = names.map(n => ({ name: n, chapter: many ? dir(n) : '', blob: null, state: 'wait', w: 0, h: 0, panels: [], bg: null, trim: null, review: false, thumb: '', url: '' }));
-    S.book.to = names.length;
-    fillForm(); drawStrip(); show(0);
+  // Vuelve a juntar las páginas cuando se abre un cómic o cambia la colección, sin moverse de la que se está mirando.
+  // reset: ha cambiado el orden, así que el intervalo de páginas elegido ya no vale.
+  function gather(reset) {
+    const b = S.book, at = page(), n = b.pages.length, many = b.comics.length > 1;
+    entitle(b.comics); b.pages = b.comics.flatMap(c => c.pages);
+    for (const p of b.pages) p.chapter = many ? p.comic.title : p.folder;
+    if (!b.titled) b.title = many ? Book.common(b.comics.map(c => c.title)) : b.comics[0].title;
+    if (!b.signed) b.author = [...new Set(b.comics.flatMap(c => (c.author || '').split(/\s*,\s*/)))].filter(Boolean).join(', ');
+    if (reset) b.from = 1;
+    if (reset || b.to === n) b.to = b.pages.length;
+    for (const k of ['undo', 'redo']) S[k] = S[k].filter(m => b.pages.includes(m[0]));
+    const i = b.pages.indexOf(at); if (i < 0) Object.assign(S, { sel: -1, tool: '', picks: [], step: 0 });
+    S.cur = i < 0 ? clamp(S.cur, 0, Math.max(0, b.pages.length - 1)) : i;
+    dropCache(); clearFiles(); fillForm(); drawStrip(); drawShelf();
+    if (b.pages.length) show(S.cur); else { $('pic').removeAttribute('src'); $('where').textContent = ''; boxes(); }
+    facts();
   }
 
+  // Dos cómics con el mismo título se distinguen por el nombre entero del archivo y, si tampoco basta, con un número.
+  function entitle(list) {
+    for (const c of list) c.title = list.some(d => d !== c && d.name === c.name) ? c.long : c.name;
+    list.forEach((c, i) => { const twins = list.slice(0, i).filter(d => d.title === c.title).length; if (twins) c.title += ` (${twins + 1})`; });
+  }
+
+  const tidy = file => file.replace(/\.[^.]+$/, '').replace(/_/g, ' ').replace(/\s+/g, ' ').trim();
   function cleanTitle(file) {
-    const t = file.replace(/\.[^.]+$/, '').replace(/_/g, ' ').replace(/\s+/g, ' ').trim(), cut = t.replace(/\s*[([].*$/, '').trim();
+    const t = tidy(file), cut = t.replace(/\s*[([].*$/, '').trim();
     return cut.length > 2 ? cut : t;
   }
 
@@ -71,40 +98,94 @@
     if (d.getElementsByTagName('parsererror').length) return {};
     const name = [g('Series'), g('Number') && '#' + g('Number')].filter(Boolean).join(' '), out = {};
     const title = name && g('Title') ? `${name}: ${g('Title')}` : name || g('Title');
-    if (title) out.title = title;
+    if (title) out.name = title;
     if (g('Writer') || g('Penciller')) out.author = [g('Writer'), g('Penciller')].filter(Boolean).join(', ');
     if (/^[a-z]{2}(-\w+)?$/i.test(g('LanguageISO'))) out.lang = g('LanguageISO');
     if (/righttoleft/i.test(g('Manga'))) out.rtl = true;
     return out;
   }
 
-  let opener = null;
-  function openFile(file) {
-    if (!file) return;
-    if (opener) { opener.terminate?.(); opener = null; }
-    const base = { title: cleanTitle(file.name), key: file.name + '|' + file.size };
-    let book = null;
-    $('openText').textContent = 'Abriendo…'; busy(0.02);
-    const finish = () => { $('openText').textContent = 'Abrir otro'; opener?.terminate?.(); opener = null; };
-    const on = m => {
-      if (m.type === 'index') { newBook({ ...base, ...readInfo(m.info) }); book = S.book; if (S.view === 'read') setView('edit'); setPages(m.names); scrollTo({ top: 0 }); return; }
-      if (m.type === 'error') { finish(); busy(1); toast(m.message, 9000); return; }
-      if (!book || S.book !== book) return;
-      if (m.type === 'page') { const p = book.pages[m.i]; p.blob = m.blob; p.state = 'ready'; if (m.i === S.cur) show(S.cur); pump(); }
-      if (m.type === 'end') {
-        for (const p of book.pages) if (!p.blob) p.state = 'bad';
-        finish(); drawStrip(); pump();
-        if (m.cut) toast('El archivo está a medias: puede que falten las últimas páginas.', 8000);
-        else if (m.bad.length) toast(`${plural(m.bad.length, 'página está dañada', 'páginas están dañadas')} y no se ${m.bad.length === 1 ? 'incluirá' : 'incluirán'}.`, 8000);
-      }
-    };
-    const w = makeWorker();
-    if (!w) { Archive.open(file, on); return; }
+  // Los archivos se leen de uno en uno, para no tener varios a la vez en memoria. line: los que esperan; opening: el que se está leyendo.
+  let line = [], opening = null, opener = null;
+
+  // Con into, los cómics se añaden a ese libro. Sin él empieza uno nuevo, que sustituye al que hay en cuanto se abre el primer cómic.
+  function openFiles(files, into) {
+    const b = into || blank(), known = new Set(b.comics.map(c => c.key));
+    const list = [...files].sort((p, q) => Archive.byPath(p.name, q.name)).map(comicOf).filter(c => !known.has(c.key) && known.add(c.key));
+    if (!list.length) { if (files.length) toast(files.length > 1 ? 'Esos cómics ya están en la colección.' : 'Ese cómic ya está en la colección.'); return; }
+    if (!into) { const left = [opening, ...line]; line = []; opening = null; opener?.terminate?.(); for (const c of left) if (c) close(c); }
+    for (const c of list) c.book = b;
+    b.comics.push(...list); b.asked += list.length; line.push(...list);
+    if (into) gather();
+    if (!opening) next();
+  }
+
+  // Cierra un cómic que se ha dejado de leer: lo que no llegó no se puede usar.
+  function close(c) {
+    c.state = 'done'; c.file = null; for (const p of c.pages) if (!p.blob) p.state = 'bad';
+    if (!c.pages.some(p => p.blob)) c.book.comics = c.book.comics.filter(d => d !== c);
+  }
+
+  function next() {
+    const c = opening = line.shift() || null; opener = null;
+    $('openText').textContent = c ? 'Abriendo…' : S.book.sample ? 'Abrir cómics' : 'Abrir otro';
+    if (!c && !S.book.comics.length) { start(); return; } // no queda ninguno: vuelve la muestra
+    if (!c) { drawShelf(); facts(); return; }
+    if (c.book === S.book) { drawShelf(); facts(); } else busy(0.02);
+    const on = m => { if (opening === c) receive(c, m); }, w = makeWorker();
+    if (!w) { Archive.open(c.file, on); return; }
     let spoke = false; opener = w;
     w.onmessage = ({ data }) => { spoke = true; on(data); };
-    w.onerror = e => { e.preventDefault(); w.terminate(); opener = null; if (!spoke) Archive.open(file, on); else on({ type: 'error', message: 'El navegador se quedó sin memoria al abrir el cómic. Prueba en un ordenador.' }); };
-    w.postMessage({ open: file });
+    w.onerror = e => { e.preventDefault(); w.terminate(); if (opening !== c) return; opener = null; if (!spoke) Archive.open(c.file, on); else on({ type: 'error', message: 'El navegador se quedó sin memoria al abrir el cómic. Prueba en un ordenador.' }); };
+    w.postMessage({ open: c.file });
   }
+
+  function receive(c, m) {
+    const b = c.book;
+    if (m.type === 'index') {
+      Object.assign(c, readInfo(m.info)); setPages(c, m.names);
+      if (S.book !== b) { b.lang = c.lang || 'es'; b.rtl = !!c.rtl; newBook(b); if (S.view === 'read') setView('edit'); scrollTo({ top: 0 }); }
+      gather();
+    }
+    if (m.type === 'page') { const p = c.pages[m.i]; p.blob = m.blob; p.state = 'ready'; if (p === page()) show(S.cur); pump(); }
+    if (m.type === 'end' || m.type === 'error') {
+      const got = c.pages.some(p => p.blob); close(c); opener?.terminate?.();
+      if (m.type === 'error') note(c, m.message, 9000);
+      else if (m.cut) note(c, 'El archivo está a medias: puede que falten las últimas páginas.', 8000);
+      else if (m.bad.length) note(c, `${plural(m.bad.length, 'página está dañada', 'páginas están dañadas')} y no se ${m.bad.length === 1 ? 'incluirá' : 'incluirán'}.`, 8000);
+      if (b === S.book && !got && b.comics.length) gather(); else c.pages.forEach(p => { if (p.state === 'bad') mark(b.pages.indexOf(p)); });
+      next(); pump();
+    }
+  }
+  // Con varios archivos, un aviso que desaparece no basta: queda escrito junto a la lista de cómics.
+  function note(c, text, ms) {
+    const b = c.book; if (b.asked < 2) { toast(text, ms); return; }
+    b.notes.push({ c, text: `${c.title || c.name}: ${text}` }); toast(b.notes.map(n => n.text).join(' '), ms);
+  }
+
+  /* ---------- la colección ---------- */
+  function drawShelf() {
+    const b = S.book, many = b.comics.length > 1;
+    $('shelf').hidden = !!b.sample; $('packing').hidden = $('comics').hidden = $('which').hidden = !many;
+    $('shelfText').textContent = many ? 'Van en este orden, y el índice del libro lleva a cada cómic.' : 'Añade más cómics para juntarlos en el mismo libro, uno detrás de otro.';
+    $('notes').hidden = !b.notes.length; $('notes').replaceChildren(...b.notes.map(n => { const el = document.createElement('li'); el.textContent = n.text; return el; }));
+    const act = (a, ic, t, off) => `<button type="button" class="bare" data-a="${a}" aria-label="${esc(t)}" title="${esc(t)}"${off ? ' disabled' : ''}>${icon(ic)}</button>`;
+    $('comics').innerHTML = many ? b.comics.map((c, i) => `<li data-i="${i}"><b>${esc(c.title)}</b><span>${c.pages.length ? plural(c.pages.length, 'página', 'páginas') : c === opening ? 'Abriendo…' : 'En espera'}</span>${act('up', 'up', 'Subir ' + c.title, !i)}${act('down', 'down', 'Bajar ' + c.title, i === b.comics.length - 1)}${act('out', 'del', 'Quitar ' + c.title)}</li>`).join('') : '';
+    $('which').innerHTML = many ? b.comics.map((c, i) => `<option value="${i}"${c.pages.length ? '' : ' disabled'}>${esc(c.title)}</option>`).join('') : '';
+    if (many && page()) $('which').value = b.comics.indexOf(page().comic);
+  }
+  $('comics').addEventListener('click', e => {
+    const el = e.target.closest('button'); if (!el) return;
+    const b = S.book, i = +el.closest('li').dataset.i, c = b.comics[i], a = el.dataset.a;
+    if (a === 'out') {
+      b.comics.splice(i, 1); b.notes = b.notes.filter(n => n.c !== c); line = line.filter(d => d !== c); forget(c.pages);
+      if (opening === c) { opener?.terminate?.(); next(); }
+      gather(true); $('comics').children[Math.min(i, b.comics.length - 1)]?.querySelector('[data-a=out]').focus(); return;
+    }
+    const to = i + (a === 'up' ? -1 : 1); b.comics.splice(i, 1); b.comics.splice(to, 0, c); gather(true);
+    const row = $('comics').children[to]; (row.querySelector(`[data-a=${a}]:not(:disabled)`) || row.querySelector('[data-a]:not(:disabled)')).focus(); // el foco sigue al cómic que se mueve
+  });
+  $('which').addEventListener('change', e => show(S.book.pages.indexOf(S.book.comics[+e.target.value].pages[0])));
 
   /* ---------- análisis de páginas ---------- */
   let running = 0;
@@ -114,8 +195,8 @@
       let best = -1, dist = Infinity;
       b.pages.forEach((p, i) => { const d = i >= S.cur ? i - S.cur : (S.cur - i) * 2; if (p.state === 'ready' && d < dist) { dist = d; best = i; } });
       if (best < 0) break;
-      running++; b.pages[best].state = 'busy';
-      analyse(b, best).catch(() => { b.pages[best].state = 'bad'; }).finally(() => { running--; if (S.book === b) { mark(best); if (best === S.cur) show(best); facts(); } pump(); });
+      const p = b.pages[best]; running++; p.state = 'busy';
+      analyse(b, p).catch(() => { p.state = 'bad'; }).finally(() => { running--; if (S.book === b) { mark(b.pages.indexOf(p)); if (p === page()) show(S.cur); facts(); } pump(); }); // al acabar puede tener otro número
     }
     facts();
   }
@@ -127,8 +208,8 @@
     return cv;
   }
 
-  async function analyse(b, i, all) {
-    const p = b.pages[i], img = await Render.decode(p.blob), w = img.naturalWidth || img.width, h = img.naturalHeight || img.height;
+  async function analyse(b, p, all) {
+    const img = await Render.decode(p.blob), w = img.naturalWidth || img.width, h = img.naturalHeight || img.height;
     p.w = w; p.h = h;
     const cv = paint(img, w, h, Math.min(1, Math.sqrt(12e6 / (w * h)))); Render.release(img);
     if (!p.thumb) { const t = paint(cv, w, h, Math.min(1, 190 / Math.max(w, h))); p.thumb = URL.createObjectURL(await new Promise(r => t.toBlob(r, 'image/jpeg', 0.75))); }
@@ -136,7 +217,7 @@
     try { found = await ask(read(), cv.width, cv.height, b.rtl, all); } catch (_) { found = Panels.find(read(), cv.width, cv.height, b.rtl, all); }
     cv.width = cv.height = 1;
     if (all) return found;
-    const best = found[0], kept = S.book === b && S.saved[i];
+    const best = found[0], kept = p.comic.saved[p.no];
     p.bg = best.bg; p.trim = best.trim; p.panels = best.boxes; p.review = best.review; p.state = 'done';
     if (kept) { p.panels = kept.map(([x, y, w, h]) => ({ x, y, w, h })); p.edited = true; p.review = false; }
   }
@@ -146,21 +227,22 @@
 
   function facts() {
     const b = S.book; if (!b) return;
-    const total = b.pages.length, done = b.pages.filter(p => p.state === 'done' || p.state === 'bad').length, o = options();
+    const total = b.pages.length, done = b.pages.filter(p => p.state === 'done' || p.state === 'bad').length, o = options(), all = b.comics.length, open = b.comics.filter(c => c.state === 'done').length;
     const range = b.pages.slice(o.from - 1, o.to).filter(p => p.state === 'done');
     const panels = range.reduce((s, p) => s + p.panels.length, 0), screens = range.reduce((s, p) => s + Render.screens(p, o).length, 0), doubt = b.pages.filter(p => p.review).length;
     document.body.classList.toggle('sample', !!b.sample); // con la muestra, lo que toca es abrir un cómic; después, crear el libro
     $('name').textContent = (b.sample ? 'Muestra: ' : '') + b.title;
-    const text = done < total ? `Buscando viñetas: página ${done} de ${total}` : `${plural(range.length, 'página', 'páginas')}, ${plural(panels, 'viñeta', 'viñetas')}, ${plural(screens, 'pantalla', 'pantallas')}`;
-    $('sum').textContent = text; busy(total ? done / total : 1);
+    const text = open < all && all > 1 ? `Abriendo el cómic ${open + 1} de ${all}` : done < total ? `Buscando viñetas: página ${done} de ${total}` : `${all > 1 ? all + ' cómics, ' : ''}${plural(range.length, 'página', 'páginas')}, ${plural(panels, 'viñeta', 'viñetas')}, ${plural(screens, 'pantalla', 'pantallas')}`;
+    $('sum').textContent = text; busy(open < all || done < total ? Math.min(0.99, (total ? done / total : 0) * Math.min(all, open + 1) / all) : 1);
     $('doubt').hidden = !doubt; $('doubt').textContent = doubt === 1 ? 'Revisar la página dudosa' : `Revisar ${doubt} páginas dudosas`;
     const label = S.job ? 'Creando…' : O.mode === 'pdf' ? 'Crear PDF' : 'Crear EPUB';
     for (const el of [$('run'), $('dockGo'), $('sideGo')]) { el.textContent = label; el.disabled = !!S.job; }
+    $('shelf').disabled = !!S.job;
   }
 
   const BLANK = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'; // mientras no hay miniatura
   function drawStrip() {
-    $('strip').innerHTML = S.book.pages.map((p, i) => `<li><button data-i="${i}" aria-label="Página ${i + 1}"><img src="${BLANK}" alt="" loading="lazy" decoding="async"><span>${i + 1}</span><em></em></button></li>`).join('');
+    $('strip').innerHTML = S.book.pages.map((p, i) => `<li${!p.no && i ? ' class="first"' : ''}><button data-i="${i}" aria-label="Página ${i + 1}"><img src="${BLANK}" alt="" loading="lazy" decoding="async"><span>${i + 1}</span><em></em></button></li>`).join('');
     S.book.pages.forEach((_, i) => mark(i));
   }
   function mark(i) {
@@ -184,6 +266,7 @@
     if (p.url) { if ($('pic').src !== p.url) $('pic').src = p.url; } else $('pic').removeAttribute('src');
     $('pic').alt = `Página ${i + 1}`;
     $('board').style.setProperty('--ar', p.w ? (p.w / p.h).toFixed(4) : '.65');
+    if (b.comics.length > 1) $('which').value = b.comics.indexOf(p.comic);
     $('prev').disabled = i === 0; $('next').disabled = i === b.pages.length - 1;
     if (S.view === 'read') read(); else $('where').textContent = `Página ${i + 1} de ${b.pages.length}`;
     boxes(); pump();
@@ -253,22 +336,23 @@
   function tell(t) { $('hint').textContent = $('dockText').textContent = t; }
 
   /* ---------- correcciones ---------- */
-  function setPanels(i, list) {
-    const p = S.book.pages[i]; p.panels = list; p.edited = true; p.review = false;
-    if (S.book.key) {
-      S.saved[i] = list.map(b => [b.x, b.y, b.w, b.h].map(v => +v.toFixed(4)));
-      const all = store.get(EDITS, {}); all[S.book.key] = { t: Date.now(), p: S.saved };
-      for (const k of Object.keys(all).sort((a, b) => all[b].t - all[a].t).slice(15)) delete all[k];
+  // Se guardan por cómic y por su número de página en él: valen igual si se abre solo o dentro de una colección.
+  function setPanels(p, list) {
+    const { key, saved } = p.comic; p.panels = list; p.edited = true; p.review = false;
+    if (key) {
+      saved[p.no] = list.map(b => [b.x, b.y, b.w, b.h].map(v => +v.toFixed(4)));
+      const all = store.get(EDITS, {}); all[key] = { t: Date.now(), p: saved };
+      for (const k of Object.keys(all).sort((a, b) => all[b].t - all[a].t).slice(60)) delete all[k];
       store.set(EDITS, all);
     }
   }
   function commit(list, sel = -1) {
-    const p = page(); S.undo.push([S.cur, p.panels, list]); S.redo = [];
-    setPanels(S.cur, list); S.sel = sel; S.step = 0; dropCache(); mark(S.cur); boxes(); facts();
+    const p = page(); S.undo.push([p, p.panels, list]); S.redo = [];
+    setPanels(p, list); S.sel = sel; S.step = 0; dropCache(); mark(S.cur); boxes(); facts();
   }
   function travel(from, to, back) {
     const m = from.pop(); if (!m) return; to.push(m);
-    if (m[0] !== S.cur) show(m[0]);
+    if (m[0] !== page()) show(S.book.pages.indexOf(m[0]));
     setPanels(m[0], back ? m[1] : m[2]); S.sel = -1; S.step = 0; dropCache(); mark(S.cur); boxes(); facts();
   }
   const isSpread = p => p.w > p.h * 1.1;
@@ -284,9 +368,9 @@
     undo() { travel(S.undo, S.redo, true); },
     redo() { travel(S.redo, S.undo, false); },
     async find() {
-      const b = S.book, i = S.cur, p = b.pages[i];
-      if (!p.variants) { tell('Probando otras formas de detectar…'); p.variants = (await analyse(b, i, true)).map(v => v.boxes); p.variant = 0; }
-      if (S.book !== b || S.cur !== i) return;
+      const p = page();
+      if (!p.variants) { tell('Probando otras formas de detectar…'); p.variants = (await analyse(S.book, p, true)).map(v => v.boxes); p.variant = 0; }
+      if (p !== page()) return;
       p.variant = (p.variant + 1) % p.variants.length;
       if (p.variants.length < 2) { commit(p.variants[0]); toast('No hay otra detección para esta página. Ajústala a mano.'); return; }
       commit(p.variants[p.variant]); toast(`Detección ${p.variant + 1} de ${p.variants.length}`);
@@ -424,7 +508,7 @@
 
   /* ---------- ajustes ---------- */
   $('device').innerHTML = Render.DEVICES.map(d => `<option value="${d.id}">${esc(d.name)}</option>`).join('');
-  const KEPT = ['device', 'wide', 'limit', 'quality', 'ground'], TICKS = ['overview', 'trim'];
+  const KEPT = ['device', 'wide', 'limit', 'pack', 'quality', 'ground'], TICKS = ['overview', 'trim'];
   function fillForm() {
     for (const k of KEPT) { $(k).value = O[k]; if ($(k).selectedIndex < 0) { $(k).selectedIndex = 0; O[k] = $(k).value; } }
     for (const k of TICKS) $(k).checked = O[k];
@@ -437,7 +521,7 @@
     if (KEPT.includes(el.id)) O[el.id] = el.value;
     if (TICKS.includes(el.id)) O[el.id] = el.checked;
     if (el.name === 'mode') O.mode = el.value;
-    if (el.id === 'title') b.title = el.value; if (el.id === 'author') b.author = el.value;
+    if (el.id === 'title') { b.title = el.value; b.titled = true; } if (el.id === 'author') { b.author = el.value; b.signed = true; }
     if (el.id === 'rtl') { b.rtl = el.value === '1'; for (const p of b.pages) if (!p.edited) p.panels = Panels.order(p.panels, b.rtl, isSpread(p)); }
     store.set(OPTS, O); dropCache(); S.step = 0;
     if (S.view === 'read') read(); boxes(); facts();
@@ -449,7 +533,7 @@
   });
 
   /* ---------- crear y guardar ---------- */
-  const settled = (b, f, t) => new Promise((ok, no) => { const go = () => { if (S.book !== b) return no(new DOMException('', 'AbortError')); if (b.pages.slice(f - 1, t).every(p => p.state === 'done' || p.state === 'bad')) return ok(); setTimeout(go, 150); }; go(); });
+  const settled = b => new Promise((ok, no) => { const go = () => { if (S.book !== b) return no(new DOMException('', 'AbortError')); if (b.comics.every(c => c.state === 'done') && b.pages.slice(b.from - 1, b.to).every(p => p.state === 'done' || p.state === 'bad')) return ok(); setTimeout(go, 150); }; go(); });
   async function create() {
     const b = S.book; if (!b || S.job) return;
     const job = S.job = new AbortController(), bar = $('work').querySelector('.bar i');
@@ -457,37 +541,44 @@
     $('work').scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' });
     try {
       $('workText').textContent = 'Terminando de buscar viñetas…';
-      await settled(b, b.from, b.to); if (job.signal.aborted) throw new DOMException('', 'AbortError');
+      await settled(b); if (job.signal.aborted) throw new DOMException('', 'AbortError');
       if (!b.title.trim()) { b.title = 'Cómic'; $('title').value = b.title; }
       const out = await Book.build(b, options(), t => { bar.style.width = t.done / t.total * 100 + '%'; $('workText').textContent = t.done < t.total ? `Página ${t.done} de ${t.total} (${mb(t.bytes)})` : 'Cerrando el archivo…'; }, job.signal);
-      S.files = out.files; listFiles();
+      S.files = out.files; $('work').hidden = true; listFiles(); // antes de listar: al ocultarse movería la lista fuera de la vista
       if (out.skipped.length) say(`No se pudieron leer estas páginas y no van en el archivo: ${out.skipped.join(', ')}.`);
     } catch (e) {
       if (e.name !== 'AbortError') say('No se pudo crear el archivo: ' + (e.message || e) + '. Prueba con menos páginas o con menos calidad.');
     } finally { S.job = null; $('work').hidden = true; facts(); }
   }
   const say = t => { $('msg').textContent = t; $('msg').hidden = false; };
+  const inside = f => (S.book.comics.length < 2 ? '' : f.comics.length > 3 ? `${f.comics.length} cómics, de ${f.comics[0].title} a ${f.comics.at(-1).title}. ` : new Intl.ListFormat('es').format(f.comics.map(c => c.title)) + '. ');
   function listFiles() {
-    $('files').replaceChildren(...S.files.map((f, i) => {
+    const all = S.files, many = all.length > 1, row = (name, text, label, list, main) => {
       const d = document.createElement('div'), n = document.createElement('b'), s = document.createElement('span'), g = document.createElement('button');
-      n.textContent = f.name; s.textContent = `${plural(f.screens, 'pantalla', 'pantallas')} (${mb(f.blob.size)})`; g.type = 'button'; g.className = 'main'; g.textContent = 'Guardar'; g.onclick = () => save(i, g);
+      n.textContent = name; s.textContent = text; g.type = 'button'; g.textContent = label; if (main) g.className = 'main'; g.onclick = () => save(list, g);
       d.append(n, s, g); return d;
-    }));
-    $('files').scrollIntoView({ block: 'center' });
+    };
+    const rows = all.map(f => row(f.name, `${inside(f)}${plural(f.screens, 'pantalla', 'pantallas')} (${mb(f.blob.size)})`, 'Guardar', [f], !many));
+    if (many) rows.unshift(row(`${all.length} archivos`, `${mb(all.reduce((s, f) => s + f.blob.size, 0))} en total`, 'Guardar todos', all, true));
+    $('files').replaceChildren(...rows); $('files').scrollIntoView({ block: many ? 'start' : 'center' });
   }
 
-  // En el móvil, el menú de compartir lleva el archivo directo a la app Kindle; en el ordenador, descarga normal.
+  // En el móvil, el menú de compartir lleva los archivos directos a la app Kindle o a Archivos; en el ordenador, descarga normal.
   const touch = matchMedia('(pointer: coarse)').matches;
-  async function save(i, btn) {
-    const f = S.files[i]; if (!f) return;
-    const file = new File([f.blob], f.name, { type: f.blob.type });
-    if (touch && navigator.canShare?.({ files: [file] })) {
-      try { await navigator.share({ files: [file] }); btn.textContent = 'Guardar otra vez'; return; } catch (e) {
+  async function save(list, btn) {
+    const files = list.map(f => new File([f.blob], f.name, { type: f.blob.type })), again = () => { btn.textContent = 'Guardar otra vez'; };
+    if (touch && navigator.canShare?.({ files })) {
+      try { await navigator.share({ files }); again(); return; } catch (e) {
         if (e.name === 'AbortError') return; // cerró el menú sin elegir nada
       }
     }
-    const a = document.createElement('a'), u = URL.createObjectURL(f.blob);
-    a.href = u; a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(u), 60000); btn.textContent = 'Guardar otra vez';
+    btn.disabled = true;
+    for (const [i, f] of files.entries()) {
+      if (i) await new Promise(r => setTimeout(r, 700)); // seguidas pero no a la vez: Safari se queda solo con la última
+      const a = document.createElement('a'), u = URL.createObjectURL(f);
+      a.href = u; a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(u), 60000);
+    }
+    btn.disabled = false; again();
   }
   $('form').addEventListener('submit', e => { e.preventDefault(); create(); });
   $('dockGo').onclick = $('sideGo').onclick = create; $('stop').onclick = () => S.job?.abort();
@@ -495,19 +586,22 @@
   /* ---------- avisos, soltar archivos y arranque ---------- */
   let toastId = 0;
   function toast(t, ms = 3500) { clearTimeout(toastId); $('toast').textContent = t; $('toast').hidden = false; toastId = setTimeout(() => { $('toast').hidden = true; }, ms); }
-  $('file').addEventListener('change', e => { openFile(e.target.files[0]); e.target.value = ''; });
+  // La lista se copia antes de vaciar el campo: vaciarlo permite volver a elegir el mismo archivo.
+  $('file').addEventListener('change', e => { const l = [...e.target.files]; e.target.value = ''; openFiles(l); });
+  $('more').addEventListener('change', e => { const l = [...e.target.files]; e.target.value = ''; openFiles(l, S.book); });
   let depth = 0;
   const hasFile = e => [...(e.dataTransfer?.types || [])].includes('Files');
   addEventListener('dragenter', e => { if (hasFile(e)) { e.preventDefault(); depth++; $('drop').hidden = false; } });
   addEventListener('dragover', e => { if (hasFile(e)) e.preventDefault(); });
   addEventListener('dragleave', () => { depth = Math.max(0, depth - 1); if (!depth) $('drop').hidden = true; });
-  addEventListener('drop', e => { if (!hasFile(e)) return; e.preventDefault(); depth = 0; $('drop').hidden = true; openFile(e.dataTransfer.files[0]); });
+  addEventListener('drop', e => { if (!hasFile(e)) return; e.preventDefault(); depth = 0; $('drop').hidden = true; openFiles(e.dataTransfer.files); });
 
   async function start() {
-    newBook({ title: Sample.title, sample: true }); fillForm();
-    const b = S.book, pages = await Sample.load();
+    const c = { key: '', name: Sample.title, long: Sample.title, title: Sample.title, pages: [], state: 'done' }, b = blank({ title: Sample.title, sample: true, comics: [c] });
+    newBook(b); fillForm(); $('openText').textContent = 'Abrir cómics';
+    const pages = await Sample.load();
     if (S.book !== b) return; // ya se abrió otro
-    setPages(pages.map(p => p.name)); pages.forEach((p, i) => { b.pages[i].blob = p.blob; b.pages[i].state = 'ready'; }); show(0);
+    setPages(c, pages.map(p => p.name)); pages.forEach((p, i) => { c.pages[i].blob = p.blob; c.pages[i].state = 'ready'; }); gather();
   }
   start();
 

@@ -8,6 +8,7 @@ Página web que convierte cómics CBR y CBZ en EPUB o PDF para Kindle, con lectu
 
 - El simulador y el libro dibujan los dos con `render.js`: lo que se prueba en pantalla es lo que se exporta. Un cambio en lo que se ve va ahí, y vale para ambos.
 - Los scripts se cargan con `<script>` y cada uno publica un objeto global (`Panels`, `Archive`, `Render`, `Book`, `Sample`). `worker.js` ejecuta `archive.js` y `panels.js` fuera del hilo principal.
+- Un libro son uno o varios cómics (`book.comics`), cada uno con sus páginas; `book.pages` las junta. Las correcciones se guardan por cómic, así que valen igual suelto que en una colección.
 - Las cajas de las viñetas van de 0 a 1, en proporción de la página original.
 
 ## Reglas
